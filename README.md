@@ -241,6 +241,75 @@ the open window to the front.
   when it would overwrite uncommitted changes.
 - Nothing on GitHub is ever deleted or changed, apart from what Push sends.
 
+## Command line (for scripts and AI coding assistants)
+
+`repodeck-cli.exe` sits next to `RepoDeck.exe`. It works on the same list of repositories, with no window. It has exactly three commands:
+
+- `repodeck-cli status`: the local status of every repository. It makes no network call.
+- `repodeck-cli fetch`: runs `git fetch` in every repository, then reports the status.
+- `repodeck-cli pull`: fetches every repository, then pulls only those where that is clearly safe. Every other repository is skipped, with the reason.
+
+The safety rule is the same one Pull all uses, and it is the same code: pull only when the branch is behind its upstream, nothing is uncommitted, and there are no local commits. Pulls only fast-forward. There is no commit, push, switch, clone or delete, and nothing that changes your saved list.
+
+| Option | Meaning |
+|---|---|
+| `--json` | Print one JSON object on stdout instead of text. |
+| `--settings <path>` | Read this settings file instead of `%APPDATA%\RepoDeck\settings.json`. |
+| `--repo <path>` | Use this folder instead of the saved list. Repeat it for more folders. The settings file is not read then. |
+| `-h`, `--help` | Show the help. |
+| `--version` | Show the version. |
+
+The settings file is only read, never written or created. If it is missing or can't be read, the tool says so on stderr and stops (exit code 2). An empty list is fine. It never asks for a password: a repository that needs credentials fails with git's message. Up to four repositories run at a time, and the output keeps the order of your list.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | It ran and no repository failed. Skipped repositories are not failures. |
+| 1 | At least one repository failed (folder gone, not a repository, fetch or pull error). |
+| 2 | Wrong command line, or the settings file is missing or unreadable. |
+| 130 | Cancelled with Ctrl+C. |
+
+With `--json`, stdout holds one UTF-8 object and nothing else. Names are snake_case. `branch` and `upstream` are `null` when there is none. `behind`, `ahead` and `changed` are `null` when they could not be read. `action` is one of `none` (status), `fetched`, `pulled`, `up_to_date`, `skipped` or `failed`. `message` holds the skip reason or the error, and is `null` otherwise. The summary counts depend on the command: `status` gives `total`, `behind`, `ahead`, `changed` and `failed`; `fetch` gives `total`, `fetched` and `failed`; `pull` gives `total`, `pulled`, `up_to_date`, `skipped` and `failed`.
+
+```json
+{
+  "command": "pull",
+  "repositories": [
+    {
+      "path": "C:\\Users\\you\\source\\repos\\api",
+      "name": "api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "behind": 0,
+      "ahead": 0,
+      "changed": 0,
+      "action": "pulled",
+      "message": null
+    },
+    {
+      "path": "C:\\Users\\you\\source\\repos\\web",
+      "name": "web",
+      "branch": "main",
+      "upstream": "origin/main",
+      "behind": 2,
+      "ahead": 0,
+      "changed": 3,
+      "action": "skipped",
+      "message": "3 uncommitted changes."
+    }
+  ],
+  "summary": { "total": 2, "pulled": 1, "up_to_date": 0, "skipped": 1, "failed": 0 }
+}
+```
+
+To make an assistant work on current code, put something like this in its instructions:
+
+```
+Before you analyse code, run `repodeck-cli pull --json` and read the result.
+Treat repositories with action "skipped" or "failed" as possibly out of date, and say so.
+Never pull or fetch by hand in those repositories.
+```
 ## Install
 
 Download from the [Releases](https://github.com/davor-pixel/repo-deck/releases) page:
@@ -248,7 +317,7 @@ Download from the [Releases](https://github.com/davor-pixel/repo-deck/releases) 
 - **`RepoDeck-<version>-setup.exe`**: installs for your user only (no administrator rights) into
   `%LOCALAPPDATA%\Programs\RepoDeck`, with a Start menu entry and an optional desktop shortcut.
   Uninstall it from Windows Settings > Apps. Your settings in `%APPDATA%\RepoDeck` are left in place.
-- **`RepoDeck-<version>-win-x64.zip`**: one portable `RepoDeck.exe` (plus the licence and a short
+- **`RepoDeck-<version>-win-x64.zip`**: one portable `RepoDeck.exe` and `repodeck-cli.exe` (plus the licence and a short
   README). Unzip it anywhere and run it. To remove it, delete the file and `%APPDATA%\RepoDeck`.
 
 Both need Windows 10 or 11 (64-bit) and [Git for Windows](https://git-scm.com/download/win). You
@@ -310,6 +379,7 @@ The **CI** workflow builds and tests every push to `main` and every pull request
 RepoDeck.sln
 src/RepoDeck.Core/           Git calls, parsing, repo list and disk search, GitHub CLI, delete guard, settings, view models
 src/RepoDeck/                WPF window and dialogs (thin), styles in Themes/RepoDeck.xaml
+src/RepoDeck.Cli/            repodeck-cli: the status, fetch and pull commands for scripts and assistants
 tests/RepoDeck.Core.Tests/   xUnit tests; most run real git against temporary repositories
 ```
 

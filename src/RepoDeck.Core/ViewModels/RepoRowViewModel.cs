@@ -306,23 +306,10 @@ public sealed class RepoRowViewModel : ObservableObject
             return PullAllOutcome.NothingToDo;
         }
 
-        string? skipReason = null;
-        if (status.IsDetached || !status.HasUpstream || status.UpstreamGone)
+        var decision = PullSafety.Evaluate(status);
+        if (decision.Kind == PullDecisionKind.Skip)
         {
-            skipReason = "Skipped by Pull all: not on a branch with an upstream.";
-        }
-        else if (status.ChangedFiles > 0)
-        {
-            skipReason = $"Skipped by Pull all: {status.ChangedFiles} uncommitted {(status.ChangedFiles == 1 ? "change" : "changes")}.";
-        }
-        else if ((status.Ahead ?? 0) > 0)
-        {
-            skipReason = "Skipped by Pull all: you have local commits too. Pull it on its own.";
-        }
-
-        if (skipReason is not null)
-        {
-            SetMessage(skipReason, false, MessageSource.Action);
+            SetMessage($"Skipped by Pull all: {decision.Reason}", false, MessageSource.Action);
             return PullAllOutcome.Skipped;
         }
 

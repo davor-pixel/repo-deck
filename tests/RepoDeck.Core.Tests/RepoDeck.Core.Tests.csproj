@@ -17,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\RepoDeck.Core\RepoDeck.Core.csproj" />
+    <ProjectReference Include="..\..\src\RepoDeck.Cli\RepoDeck.Cli.csproj" />
   </ItemGroup>
 </Project>

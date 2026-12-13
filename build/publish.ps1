@@ -1,17 +1,18 @@
 #requires -Version 7
 <#
 .SYNOPSIS
-  Builds RepoDeck for download: a zip with a single self-contained RepoDeck.exe and, when
+  Builds RepoDeck for download: a zip with a single self-contained RepoDeck.exe, the command-line
+  repodeck-cli.exe next to it and, when
   Inno Setup is installed, a per-user setup program.
 
 .DESCRIPTION
   Output goes to artifacts\ in the repository root:
-    artifacts\publish\RepoDeck.exe
-    artifacts\RepoDeck-<version>-win-x64.zip     RepoDeck.exe, LICENSE, README.txt
+    artifacts\publish\RepoDeck.exe, repodeck-cli.exe
+    artifacts\RepoDeck-<version>-win-x64.zip     RepoDeck.exe, repodeck-cli.exe, LICENSE, README.txt
     artifacts\RepoDeck-<version>-setup.exe       only when ISCC.exe (Inno Setup 6) is found
 
   The version is read from Directory.Build.props (<Version>), the one place it is set.
-  Trimming is off on purpose: WPF is not trim-safe.
+  Trimming is off on purpose: WPF is not trim-safe, and the CLI reads the settings file by reflection.
 #>
 [CmdletBinding()]
 param()
@@ -23,6 +24,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $artifacts = Join-Path $root 'artifacts'
 $publishDir = Join-Path $artifacts 'publish'
 $stageDir = Join-Path $artifacts 'stage'
+$cliDir = Join-Path $artifacts 'publish-cli'
 
 # Version from Directory.Build.props
 [xml]$props = Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw
@@ -33,7 +35,7 @@ if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+$') {
 Write-Host "RepoDeck version $version"
 
 # Clean output (only inside artifacts\)
-foreach ($dir in $publishDir, $stageDir) {
+foreach ($dir in $publishDir, $cliDir, $stageDir) {
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 }
 New-Item -ItemType Directory -Force -Path $publishDir, $stageDir | Out-Null
@@ -52,8 +54,25 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXIT
 $exe = Join-Path $publishDir 'RepoDeck.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw "Publish did not produce $exe." }
 
-# Zip: RepoDeck.exe + LICENSE + README.txt
+# The command-line tool, built the same way, then placed next to RepoDeck.exe.
+dotnet publish (Join-Path $root 'src\RepoDeck.Cli\RepoDeck.Cli.csproj') `
+    -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:EnableCompressionInSingleFile=true `
+    -p:PublishTrimmed=false `
+    -p:DebugType=none -p:DebugSymbols=false `
+    -o $cliDir
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish (CLI) failed with exit code $LASTEXITCODE." }
+
+$cliExe = Join-Path $cliDir 'repodeck-cli.exe'
+if (-not (Test-Path -LiteralPath $cliExe)) { throw "Publish did not produce $cliExe." }
+Copy-Item -LiteralPath $cliExe -Destination $publishDir
+Remove-Item -LiteralPath $cliDir -Recurse -Force
+
+# Zip: RepoDeck.exe + repodeck-cli.exe + LICENSE + README.txt
 Copy-Item -LiteralPath $exe -Destination $stageDir
+Copy-Item -LiteralPath (Join-Path $publishDir 'repodeck-cli.exe') -Destination $stageDir
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $stageDir
 @"
 RepoDeck $version
@@ -69,7 +88,9 @@ so Windows SmartScreen may warn the first time: choose "More info", then "Run an
 
 Settings: %APPDATA%\RepoDeck\settings.json
 
-Uninstall: close RepoDeck, delete RepoDeck.exe, and delete the folder %APPDATA%\RepoDeck
+Command line: repodeck-cli.exe (status, fetch, pull) is for scripts and AI assistants. Run it with --help.
+
+Uninstall: close RepoDeck, delete RepoDeck.exe and repodeck-cli.exe, and delete the folder %APPDATA%\RepoDeck
 if you also want to remove your settings.
 
 Project and source: https://github.com/davor-pixel/repo-deck

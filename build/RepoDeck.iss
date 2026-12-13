@@ -3,7 +3,7 @@
 ; Build it with build\publish.ps1, or by hand after publishing:
 ;   ISCC.exe /DAppVersion=0.1.0 build\RepoDeck.iss
 ;
-; It expects artifacts\publish\RepoDeck.exe (made by publish.ps1) and writes
+; It expects artifacts\publish\RepoDeck.exe and repodeck-cli.exe (made by publish.ps1) and writes
 ; artifacts\RepoDeck-<version>-setup.exe.
 ;
 ; Uninstall removes the program only. Your settings in %APPDATA%\RepoDeck are left in place.
@@ -51,6 +51,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Files]
 Source: "..\artifacts\publish\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\artifacts\publish\repodeck-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

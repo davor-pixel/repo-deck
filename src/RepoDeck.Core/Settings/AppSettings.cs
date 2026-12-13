@@ -142,16 +142,60 @@ public sealed class AppSettings
             return KeepBrokenFile(path);
         }
 
-        if (string.IsNullOrWhiteSpace(settings.RootFolder))
+        settings.Normalise();
+        return new SettingsLoadResult(settings, null);
+    }
+
+    /// <summary>
+    /// Reads a settings file without ever writing, moving or creating anything. Returns an error text when the file is
+    /// missing, can't be read or isn't valid JSON (unlike <see cref="LoadWithReport"/>, which falls back to defaults
+    /// and keeps a broken file aside). For tools that only read the saved list, such as repodeck-cli.
+    /// </summary>
+    public static (AppSettings? Settings, string? Error) TryLoadReadOnly(string path)
+    {
+        string json;
+        try
         {
-            settings.RootFolder = DefaultRootFolder;
+            if (!File.Exists(path))
+            {
+                return (null, $"Settings file not found: {path}");
+            }
+
+            json = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"Couldn't read the settings file {path}: {ex.Message}");
         }
 
-        settings.ScanDepth = Math.Clamp(settings.ScanDepth, 1, 10);
-        settings.AutoFetchMinutes = Math.Clamp(settings.AutoFetchMinutes, 1, 240);
-        settings.MigrateOldGrouping();
-        settings.CleanLists();
-        return new SettingsLoadResult(settings, null);
+        try
+        {
+            var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+            if (settings is null)
+            {
+                return (null, $"The settings file is empty or not valid: {path}");
+            }
+
+            settings.Normalise();
+            return (settings, null);
+        }
+        catch (JsonException)
+        {
+            return (null, $"The settings file is not valid JSON: {path}");
+        }
+    }
+
+    private void Normalise()
+    {
+        if (string.IsNullOrWhiteSpace(RootFolder))
+        {
+            RootFolder = DefaultRootFolder;
+        }
+
+        ScanDepth = Math.Clamp(ScanDepth, 1, 10);
+        AutoFetchMinutes = Math.Clamp(AutoFetchMinutes, 1, 240);
+        MigrateOldGrouping();
+        CleanLists();
     }
 
     private static SettingsLoadResult KeepBrokenFile(string path)
