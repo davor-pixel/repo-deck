@@ -1,8 +1,29 @@
 # RepoDeck
 
-A deliberately small Windows app that shows all your local Git repositories on one screen.
+**Keep all your local Git repositories up to date with one click.**
+
+RepoDeck is a deliberately small Windows app that shows every Git repository on your PC on one
+screen: its branch, how far it is behind or ahead, and whether it has uncommitted changes.
+**Fetch all** checks every repository at once, and **Pull all** updates the ones where that is safe.
 
 ![RepoDeck showing eight repositories grouped by folder, with behind, ahead and changed counts and a Pull button on each row](docs/screenshot.png)
+
+## Who it is for
+
+- **You work across many repositories** and want all of them current before you start, without
+  opening each one or running `git pull` in twenty folders.
+- **Your team pushes all day.** One look shows which repositories are behind, and one click
+  brings them up to date.
+- **You point AI coding tools at local checkouts.** An assistant that reads last week's code gives
+  last week's answers. Pull everything first, then let it analyse.
+- **You want to know what you left unfinished.** **Needs attention** lists only the repositories
+  that are behind, ahead, or have uncommitted changes.
+
+It is not a full Git client. There are no diffs, no history and no merge tools, and Commit and Push
+are switched off until you turn them on. If you need those, use the tool you already have;
+RepoDeck is for the overview and the pull.
+
+## What you see
 
 It looks like a Windows 11 app (Fluent design through [WPF-UI](https://github.com/lepoco/wpfui)), in a
 light or dark theme. Each repository is a card with its name, folder, branch dropdown, three small
