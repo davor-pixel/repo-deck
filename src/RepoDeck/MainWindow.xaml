@@ -129,7 +129,7 @@
                                    Margin="4,0,0,0" Padding="10,5"
                                    Visibility="{Binding Features.ShowCommit, Converter={StaticResource ShowIf}}"
                                    ToolTip="Commit all changes in this repository" />
-                        <ui:Button Icon="{ui:SymbolIcon Delete24}" Command="{Binding DeleteCommand}" Appearance="Transparent"
+                        <ui:Button Icon="{ui:SymbolIcon Delete24}" Command="{Binding DeleteCommand}" Appearance="Transparent" AutomationProperties.Name="Delete local folder"
                                    Margin="4,0,0,0" Padding="10,5" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                                    Visibility="{Binding Features.ShowDelete, Converter={StaticResource ShowIf}}"
                                    ToolTip="Move this repository's local folder to the Recycle Bin. Nothing on GitHub is touched." />
