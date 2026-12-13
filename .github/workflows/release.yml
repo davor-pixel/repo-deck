@@ -1,0 +1,119 @@
+name: Release
+
+# Runs when a tag like v0.1.0 is pushed. Can also be started by hand from the Actions tab:
+# a manual run only builds and uploads the files as a workflow artifact; it makes no GitHub Release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # needed only to create the GitHub Release
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Read the version and check the tag
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          [xml]$props = Get-Content -LiteralPath Directory.Build.props -Raw
+          $version = @($props.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          if (-not $version) { throw 'No <Version> found in Directory.Build.props.' }
+          if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -ne "v$version") {
+            throw "Tag '$($env:REF_NAME)' does not match <Version> $version in Directory.Build.props. Expected tag 'v$version'. Fix the version or the tag."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: dotnet test RepoDeck.sln -c Release
+
+      - name: Make sure Inno Setup is available
+        shell: pwsh
+        run: |
+          $paths = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not ($paths | Where-Object { Test-Path $_ })) {
+            Write-Host 'Inno Setup not found on this runner, installing it.'
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'choco install innosetup failed.' }
+          }
+          else {
+            Write-Host 'Inno Setup is already installed.'
+          }
+
+      - name: Build the zip and the setup program
+        shell: pwsh
+        run: ./build/publish.ps1
+
+      - name: Check the files and write checksums
+        id: files
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $zip = "artifacts/RepoDeck-$($env:VERSION)-win-x64.zip"
+          $setup = "artifacts/RepoDeck-$($env:VERSION)-setup.exe"
+          foreach ($f in $zip, $setup) {
+            if (-not (Test-Path $f)) { throw "Expected file is missing: $f" }
+          }
+          $lines = foreach ($f in $zip, $setup) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLowerInvariant()
+            '- `{0}`: `{1}`' -f (Split-Path $f -Leaf), $hash
+          }
+          $notes = @(
+            "RepoDeck $($env:VERSION)",
+            '',
+            'Download the setup program (per-user install, no administrator rights) or the zip (one portable RepoDeck.exe).',
+            'Requires Windows 10/11 (64-bit) and Git for Windows. The files are not code-signed, so Windows SmartScreen may warn on first run.',
+            '',
+            'SHA-256:',
+            ''
+          ) + $lines
+          Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8
+
+      - name: Upload the files as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RepoDeck-${{ steps.version.outputs.version }}
+          path: |
+            artifacts/RepoDeck-*-win-x64.zip
+            artifacts/RepoDeck-*-setup.exe
+          if-no-files-found: error
+
+      - name: Create the GitHub Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$env:TAG" `
+            "artifacts/RepoDeck-$($env:VERSION)-win-x64.zip" `
+            "artifacts/RepoDeck-$($env:VERSION)-setup.exe" `
+            --title "RepoDeck $($env:VERSION)" `
+            --notes-file release-notes.md `
+            --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }

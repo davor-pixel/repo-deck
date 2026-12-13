@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.1.0</Version>
+    <Company>RepoDeck</Company>
+    <Product>RepoDeck</Product>
+    <Authors>davor-pixel</Authors>
+    <Copyright>Copyright (c) 2026 davor-pixel</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/davor-pixel/repo-deck</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <!-- Run on .NET 8, or a newer runtime when only that is installed. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+</Project>

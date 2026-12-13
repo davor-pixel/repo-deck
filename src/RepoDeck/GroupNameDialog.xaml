@@ -1,0 +1,28 @@
+<ui:FluentWindow x:Class="RepoDeck.GroupNameDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Width="440" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" ExtendsContentIntoTitleBar="True"
+        WindowBackdropType="Mica" WindowCornerPreference="Round"
+        FocusManager.FocusedElement="{Binding ElementName=NameInput}">
+    <StackPanel>
+        <ui:TitleBar x:Name="Bar" ShowMinimize="False" ShowMaximize="False" />
+        <StackPanel Margin="24,4,24,0">
+            <TextBlock Text="Group name" Margin="0,0,0,6" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ComboBox x:Name="NameInput" IsEditable="True" IsTextSearchEnabled="False" />
+            <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="Pick a group or type a new name. Only RepoDeck's list changes; the folders stay where they are." />
+            <ui:Button x:Name="UngroupedButton" Margin="0,10,0,0" Appearance="Transparent" Padding="0,4"
+                       Content="Take it out of every group (Ungrouped)"
+                       Icon="{ui:SymbolIcon Dismiss24}" Click="OnUngrouped" Visibility="Collapsed" />
+        </StackPanel>
+        <Border Margin="0,20,0,0" Padding="24,16" Background="{DynamicResource LayerFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <ui:Button Content="Save" Appearance="Primary" IsDefault="True" Click="OnSave" Margin="8,0,0,0" MinWidth="96" />
+                <ui:Button Content="Cancel" IsCancel="True" Margin="8,0,0,0" MinWidth="96" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</ui:FluentWindow>

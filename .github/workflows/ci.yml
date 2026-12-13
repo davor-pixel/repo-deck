@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore RepoDeck.sln
+
+      # Warnings are errors, so a warning fails the build.
+      - name: Build
+        run: dotnet build RepoDeck.sln -c Release --no-restore
+
+      # The tests run the real git of the runner. They set their own git settings
+      # (GitTestEnvironment.cs), so nothing else has to be configured here.
+      - name: Test
+        run: dotnet test RepoDeck.sln -c Release --no-build
