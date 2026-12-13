@@ -2,6 +2,8 @@
 
 A deliberately small Windows app that shows all your local Git repositories on one screen.
 
+![RepoDeck showing eight repositories grouped by folder, with behind, ahead and changed counts and a Pull button on each row](docs/screenshot.png)
+
 It looks like a Windows 11 app (Fluent design through [WPF-UI](https://github.com/lepoco/wpfui)), in a
 light or dark theme. Each repository is a card with its name, folder, branch dropdown, three small
 pills for **behind**, **ahead** and **changed**, and a Pull button (Push and Commit are off until you
