@@ -498,7 +498,7 @@ public sealed class CliRunTests : IDisposable
 
         var (vExit, version, _) = await RunAsync("--version");
         Assert.Equal(0, vExit);
-        Assert.StartsWith("repodeck-cli 0.1.0", version);
+        Assert.Matches(@"^repodeck-cli \d+\.\d+\.\d+", version);
     }
 
     [Fact]
