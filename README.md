@@ -6,7 +6,7 @@ RepoDeck is a deliberately small Windows app that shows every Git repository on 
 screen: its branch, how far it is behind or ahead, and whether it has uncommitted changes.
 **Fetch all** checks every repository at once, and **Pull all** updates the ones where that is safe.
 
-![RepoDeck showing eight repositories grouped by folder, with behind, ahead and changed counts and a Pull button on each row](docs/screenshot.png)
+![RepoDeck fetching seven repositories with one click, then pulling the ones that are behind and skipping the two with uncommitted changes](docs/demo.gif)
 
 ## Who it is for
 
@@ -24,6 +24,8 @@ are switched off until you turn them on. If you need those, use the tool you alr
 RepoDeck is for the overview and the pull.
 
 ## What you see
+
+![RepoDeck showing eight repositories grouped by folder, with behind, ahead and changed counts and a Pull button on each row](docs/screenshot.png)
 
 It looks like a Windows 11 app (Fluent design through [WPF-UI](https://github.com/lepoco/wpfui)), in a
 light or dark theme. Each repository is a card with its name, folder, branch dropdown, three small
