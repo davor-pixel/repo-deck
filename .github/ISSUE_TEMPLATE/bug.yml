@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in RepoDeck or repodeck-cli doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please don't paste private repository names, paths or tokens: replace them with something like `my-repo`.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, including the exact text of any error (the red line under a repository, or the message in a dialog).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open RepoDeck
+        2. Click Fetch all
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: repodeck-version
+    attributes:
+      label: RepoDeck version
+      description: The last entry in the settings (gear) menu, or `repodeck-cli --version`.
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Setup program
+        - Zip
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: git-version
+    attributes:
+      label: Git version
+      description: The output of `git --version`.
+      placeholder: git version 2.47.0.windows.1
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Screenshots, how many repositories you have, whether it happens every time.

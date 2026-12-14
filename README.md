@@ -231,6 +231,9 @@ replaced). Fix it there and copy it back. Entries in the lists that are blank, n
 repeated are dropped when the file is read. Only one RepoDeck runs at a time; starting it again brings
 the open window to the front.
 
+The last two entries in the gear menu are **Report a problem** (see [Problems and ideas](#problems-and-ideas))
+and the version you are running, which opens the project page where new versions are published.
+
 ## What it will never do
 
 - No force-push. Push is a plain `git push` (or `git push --set-upstream origin <branch>` the first time).
@@ -334,6 +337,19 @@ Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums 
   and push use the sign-in you already have through Git Credential Manager or SSH)
 - .NET 8 SDK or newer to build (the WPF-UI package comes from NuGet on the first build) (a newer SDK works; the app runs on the .NET 8 or newer desktop runtime)
 - Optional: the [GitHub CLI](https://cli.github.com) for the GitHub list in Clone
+
+## Problems and ideas
+
+Found a bug, or have an idea? [Open an issue](https://github.com/davor-pixel/repo-deck/issues/new/choose)
+on GitHub (you need a GitHub account). There is a short form for bugs and one for ideas.
+
+- From the app: the gear menu has **Report a problem**, which opens the bug form in your browser with
+  your RepoDeck version already filled in. Nothing else is sent.
+- A good bug report says what happened, what you expected, the steps, and your RepoDeck, Windows and
+  Git versions. The RepoDeck version is the last entry in the gear menu, or `repodeck-cli --version`.
+- Please leave out private repository names, paths and tokens.
+
+RepoDeck is small on purpose, so not every idea will be added, but all of them are read.
 
 ## Build and run
 

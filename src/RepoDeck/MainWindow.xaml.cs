@@ -135,6 +135,22 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
+    private void OnReportProblem(object sender, RoutedEventArgs e) => OpenLink(AppInfo.ReportProblemUrl);
+
+    private void OnOpenProjectPage(object sender, RoutedEventArgs e) => OpenLink(AppInfo.ProjectUrl);
+
+    private void OpenLink(string url)
+    {
+        try
+        {
+            Launcher.OpenInBrowser(url);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MessageDialog.Show(this, "RepoDeck", $"{ex.Message}\n\n{url}");
+        }
+    }
+
     private void OnOpenExplorer(object sender, RoutedEventArgs e) => WithRow(sender, row => Launcher.OpenExplorer(row.Path));
 
     private void OnOpenTerminal(object sender, RoutedEventArgs e) => WithRow(sender, row => Launcher.OpenTerminal(row.Path));

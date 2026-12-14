@@ -1,0 +1,25 @@
+name: Idea or feature request
+description: Suggest something RepoDeck could do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        RepoDeck is small on purpose: it is for the overview and the pull, not a full Git client. Ideas that keep it simple have the best chance.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation you are in, more than the solution you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?

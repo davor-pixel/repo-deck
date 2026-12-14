@@ -39,6 +39,9 @@ public static class Launcher
         Start(new ProcessStartInfo(VsCode) { ArgumentList = { folder }, UseShellExecute = false, CreateNoWindow = true });
     }
 
+    /// <summary>Opens a web address in the default browser.</summary>
+    public static void OpenInBrowser(string url) => Start(new ProcessStartInfo(url) { UseShellExecute = true });
+
     private static void Start(ProcessStartInfo info)
     {
         try
@@ -47,7 +50,7 @@ public static class Launcher
         }
         catch (Win32Exception ex)
         {
-            throw new InvalidOperationException($"Couldn't start {Path.GetFileName(info.FileName)}: {ex.Message}", ex);
+            throw new InvalidOperationException($"Couldn't start {(info.UseShellExecute && info.FileName.Contains("://", StringComparison.Ordinal) ? "the browser" : Path.GetFileName(info.FileName))}: {ex.Message}", ex);
         }
     }
 }

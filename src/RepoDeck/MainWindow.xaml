@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:vm="clr-namespace:RepoDeck.Core.ViewModels;assembly=RepoDeck.Core"
+        xmlns:local="clr-namespace:RepoDeck"
         Title="RepoDeck" Width="1240" Height="720" MinWidth="860" MinHeight="360"
         WindowStartupLocation="CenterScreen" Activated="OnActivated" Loaded="OnLoaded" PreviewKeyDown="OnPreviewKeyDown"
         ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica" WindowCornerPreference="Round">
@@ -48,6 +49,11 @@
             <Separator />
             <MenuItem Header="{Binding CloneFolderText}" Command="{Binding ChangeCloneFolderCommand}" Icon="{ui:SymbolIcon Folder24}"
                       ToolTip="Where Clone puts new repositories" />
+            <Separator />
+            <MenuItem Header="Report a problem" Click="OnReportProblem" Icon="{ui:SymbolIcon Bug24}"
+                      ToolTip="Opens the bug form on GitHub in your browser" />
+            <MenuItem Header="{x:Static local:AppInfo.VersionText}" Click="OnOpenProjectPage" Icon="{ui:SymbolIcon Info24}"
+                      ToolTip="Opens the RepoDeck page on GitHub, where new versions are published" />
         </ContextMenu>
 
         <!-- One repository -->
