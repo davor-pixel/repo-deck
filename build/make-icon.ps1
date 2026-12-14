@@ -15,8 +15,8 @@ Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
 
 $sizes = 16, 24, 32, 48, 64, 256
-$colorA = [System.Drawing.Color]::FromArgb(0x2F, 0x7D, 0xD1)
-$colorB = [System.Drawing.Color]::FromArgb(0x1B, 0x5F, 0xAE)
+$colorA = [System.Drawing.Color]::FromArgb(0x47, 0x3E, 0xA8)
+$colorB = [System.Drawing.Color]::FromArgb(0x2F, 0x28, 0x7A)
 
 function New-RoundedPath([single]$x, [single]$y, [single]$w, [single]$h, [single]$r) {
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -29,16 +29,17 @@ function New-RoundedPath([single]$x, [single]$y, [single]$w, [single]$h, [single
     return $path
 }
 
-# The glyph is a small deck of three cards (the repositories at a glance), each a rectangle
-# x1, y1, x2, y2, radius, back to front. Small sizes use whole pixels so nothing is blurry.
+# The glyph is the letter R drawn as a Git branch: a stem, a bowl that comes back to it and a leg
+# that branches off, with a commit dot at each end. It is drawn on a 64-unit grid and scaled; the
+# corner radius, line width and dot size are picked for each size so small ones stay clear.
 function Get-Layout([int]$s) {
     switch ($s) {
-        16  { return @{ Radius = 3.5; Lines = 0; LineH = 0; Cards = @(@(4,3,12,7,1), @(3,5,13,9,1), @(2,7,14,13,1)) } }
-        24  { return @{ Radius = 5;   Lines = 0; LineH = 0; Cards = @(@(7,4,17,8,1.5), @(5,7,19,11,1.5), @(3,10,21,20,2)) } }
-        32  { return @{ Radius = 7;   Lines = 2; LineH = 2; Cards = @(@(9,5,23,10,2), @(6,9,26,14,2), @(4,13,28,27,3)) } }
-        48  { return @{ Radius = 10;  Lines = 2; LineH = 3; Cards = @(@(13,8,35,16,3), @(9,14,39,22,3), @(6,20,42,40,4)) } }
-        64  { return @{ Radius = 14;  Lines = 2; LineH = 4; Cards = @(@(16,11,48,21,5), @(12,21,52,31,5), @(8,31,56,53,7)) } }
-        default { return @{ Radius = 58; Lines = 2; LineH = 14; Cards = @(@(64,44,192,100,14), @(48,84,208,140,16), @(32,124,224,212,20)) } }
+        16  { return @{ Radius = 3.5; Pen = 2.0;  Dot = 7.6 } }
+        24  { return @{ Radius = 5;   Pen = 2.4;  Dot = 7.0 } }
+        32  { return @{ Radius = 7;   Pen = 2.8;  Dot = 6.6 } }
+        48  { return @{ Radius = 10;  Pen = 3.9;  Dot = 6.2 } }
+        64  { return @{ Radius = 14;  Pen = 5.0;  Dot = 6.0 } }
+        default { return @{ Radius = 58; Pen = 20; Dot = 6.0 } }
     }
 }
 
@@ -49,45 +50,38 @@ function New-IconBitmap([int]$s) {
     $g.PixelOffsetMode = 'HighQuality'
     $g.Clear([System.Drawing.Color]::Transparent)
     $L = Get-Layout $s
-    $k = if ($s -gt 64) { $s / 256.0 } else { 1.0 }
+    $k = $s / 64.0
 
-    $bgPath = New-RoundedPath 0 0 $s $s ($L.Radius * $k)
+    $bgPath = New-RoundedPath 0 0 $s $s $L.Radius
     $rect = New-Object System.Drawing.RectangleF 0, 0, $s, $s
     $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, $colorA, $colorB, 55.0
     $g.FillPath($brush, $bgPath)
 
-    $fills = @(
-        (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0x8F, 0xBB, 0xEA))),
-        (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0xCF, 0xE3, 0xF8))),
-        [System.Drawing.Brushes]::White)
-    for ($i = 0; $i -lt 3; $i++) {
-        $c = $L.Cards[$i]
-        $p = New-RoundedPath ($c[0] * $k) ($c[1] * $k) (($c[2] - $c[0]) * $k) (($c[3] - $c[1]) * $k) ($c[4] * $k)
-        $g.FillPath($fills[$i], $p)
-        $p.Dispose()
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(0xCE, 0xCB, 0xF6)), ([single]$L.Pen)
+    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+
+    # Stem, bowl and leg of the R.
+    $g.DrawLine($pen, [single](22 * $k), [single](15 * $k), [single](22 * $k), [single](49 * $k))
+    $bowl = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $bowl.AddLine([single](22 * $k), [single](15 * $k), [single](33 * $k), [single](15 * $k))
+    $bowl.AddArc([single](24 * $k), [single](15 * $k), [single](18 * $k), [single](18 * $k), 270, 180)
+    $bowl.AddLine([single](33 * $k), [single](33 * $k), [single](22 * $k), [single](33 * $k))
+    $g.DrawPath($pen, $bowl)
+    $g.DrawLine($pen, [single](33 * $k), [single](33 * $k), [single](44 * $k), [single](49 * $k))
+
+    # A commit dot at each end: where the branch starts, and its two tips.
+    $r = $L.Dot * $k
+    $dots = @(
+        @(22, 15, [System.Drawing.Color]::White),
+        @(22, 49, [System.Drawing.Color]::FromArgb(0xEF, 0x9F, 0x27)),
+        @(44, 49, [System.Drawing.Color]::FromArgb(0x5D, 0xCA, 0xA5)))
+    foreach ($d in $dots) {
+        $b = New-Object System.Drawing.SolidBrush $d[2]
+        $g.FillEllipse($b, [single]($d[0] * $k - $r), [single]($d[1] * $k - $r), [single]($r * 2), [single]($r * 2))
+        $b.Dispose()
     }
 
-    if ($L.Lines -gt 0) {
-        # Two short lines on the front card.
-        $c = $L.Cards[2]
-        $lineBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0x2A, 0x74, 0xC4))
-        $x1 = $c[0] + ($c[2] - $c[0]) * 0.22
-        $h = $L.LineH
-        $cardH = $c[3] - $c[1]
-        $y1 = $c[1] + $cardH * 0.30
-        $y2 = $y1 + $h * 2
-        if ($s -le 64) { $x1 = [Math]::Round($x1); $y1 = [Math]::Round($y1); $y2 = [Math]::Round($y2) }
-        $w1 = ($c[2] - $c[0]) * 0.56
-        $w2 = ($c[2] - $c[0]) * 0.36
-        if ($s -le 64) { $w1 = [Math]::Round($w1); $w2 = [Math]::Round($w2) }
-        foreach ($ln in @(@($y1, $w1), @($y2, $w2))) {
-            $lp = New-RoundedPath ($x1 * $k) ($ln[0] * $k) ($ln[1] * $k) ($h * $k) ($h * $k / 2)
-            $g.FillPath($lineBrush, $lp)
-            $lp.Dispose()
-        }
-        $lineBrush.Dispose()
-    }
-
+    $bowl.Dispose(); $pen.Dispose()
     $g.Dispose(); $brush.Dispose(); $bgPath.Dispose()
     return $bmp
 }
