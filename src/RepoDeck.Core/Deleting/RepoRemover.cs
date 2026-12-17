@@ -1,3 +1,4 @@
+using RepoDeck.Core.Tools;
 using RepoDeck.Core.Git;
 using RepoDeck.Core.Scanning;
 
@@ -33,7 +34,7 @@ public sealed class RepoRemover(Func<IEnumerable<string>> trackedRepositories, I
             return GitResult.Fail($"{repoPath} isn't a Git repository, so RepoDeck won't delete it.");
         }
 
-        if (new DirectoryInfo(repoPath).Attributes.HasFlag(FileAttributes.ReparsePoint))
+        if (FileLinks.IsLink(new DirectoryInfo(repoPath)))
         {
             return GitResult.Fail($"{repoPath} is a link to another folder, so RepoDeck won't delete it.");
         }

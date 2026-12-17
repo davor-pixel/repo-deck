@@ -1,3 +1,4 @@
+using RepoDeck.Core.Tools;
 namespace RepoDeck.Core.Scanning;
 
 public sealed record DiskScanProgress(int FoldersVisited, int Found, string CurrentFolder);
@@ -117,9 +118,9 @@ public static class DiskScanner
         try
         {
             var attributes = child.Attributes;
-            return attributes.HasFlag(FileAttributes.ReparsePoint)
-                || attributes.HasFlag(FileAttributes.Hidden)
-                || attributes.HasFlag(FileAttributes.System);
+            return attributes.HasFlag(FileAttributes.Hidden)
+                || attributes.HasFlag(FileAttributes.System)
+                || FileLinks.IsLink(child);
         }
         catch (IOException)
         {

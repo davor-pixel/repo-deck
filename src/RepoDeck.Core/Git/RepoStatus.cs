@@ -12,8 +12,14 @@ public sealed record RepoStatus(string? Branch, string? Upstream, int? Ahead, in
     public bool IsDetached => Branch is null;
     public bool HasUpstream => Upstream is not null;
 
-    /// <summary>An upstream is configured but its remote branch no longer exists.</summary>
-    public bool UpstreamGone => Upstream is not null && Ahead is null;
+    /// <summary>The branch has no commits yet (for example a fresh clone of an empty repository).</summary>
+    public bool IsUnborn { get; init; }
+
+    /// <summary>
+    /// An upstream is configured but its remote branch no longer exists. A branch with no commits
+    /// yet is never "gone": its remote branch may simply not exist yet.
+    /// </summary>
+    public bool UpstreamGone => Upstream is not null && Ahead is null && !IsUnborn;
 }
 
 public static class StatusParser
@@ -24,13 +30,18 @@ public static class StatusParser
         string? upstream = null;
         int? ahead = null;
         int? behind = null;
+        var unborn = false;
         var changed = 0;
         var conflicts = 0;
 
         foreach (var rawLine in porcelainV2Output.Split('\n'))
         {
             var line = rawLine.TrimEnd('\r');
-            if (line.StartsWith("# branch.head ", StringComparison.Ordinal))
+            if (line == "# branch.oid (initial)")
+            {
+                unborn = true;
+            }
+            else if (line.StartsWith("# branch.head ", StringComparison.Ordinal))
             {
                 var head = line["# branch.head ".Length..];
                 branch = head == "(detached)" ? null : head;
@@ -65,6 +76,6 @@ public static class StatusParser
             // "! " lines are ignored files and are not counted.
         }
 
-        return new RepoStatus(branch, upstream, ahead, behind, changed, conflicts);
+        return new RepoStatus(branch, upstream, ahead, behind, changed, conflicts) { IsUnborn = unborn };
     }
 }

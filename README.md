@@ -39,7 +39,7 @@ you arrange by dragging.
 - **Behind / Ahead** are commits compared with the upstream branch. RepoDeck fetches when it opens
   and then every 10 minutes in the background (see Settings). **Fetch all** fetches right away.
   A branch with nothing to compare with shows one label instead of the two pills: **Not published**
-  (not on the remote yet; Push publishes it), **Remote gone** (the remote branch was deleted) or **Detached**.
+  (not on the remote yet; Push publishes it), **Remote gone** (the remote branch was deleted; every fetch notices this) or **Detached**.
 - **Filter** (top right, above the list) narrows what is shown. Type words to match a repository's
   name, folder or branch (every word must match). **Needs attention** shows only repositories that
   are behind, ahead, have uncommitted changes or show an error. Both work in all three views, and the
@@ -161,7 +161,8 @@ Delete removes the **local folder only**. It never deletes anything on GitHub or
 
 - It is off by default. Turn it on in the gear → Delete button.
 - It asks first, naming the repository and its folder, and warns about anything that would be lost:
-  uncommitted changes, commits not pushed on any local branch, stashes, a repository with no remote,
+  uncommitted changes, commits that are on no remote (on a local branch or a detached HEAD), stashes,
+  a repository with no remote,
   files Git ignores (such as `.env` or build output), and linked worktrees that would stop working.
   If the folder is itself a linked worktree, it says where the commits live and that
   `git worktree prune` is needed in the main repository.
@@ -251,7 +252,7 @@ and the version you are running, which opens the project page where new versions
 `repodeck-cli.exe` sits next to `RepoDeck.exe`. It works on the same list of repositories, with no window. It has exactly three commands:
 
 - `repodeck-cli status`: the local status of every repository. It makes no network call.
-- `repodeck-cli fetch`: runs `git fetch` in every repository, then reports the status.
+- `repodeck-cli fetch`: runs `git fetch --all --prune` in every repository, then reports the status.
 - `repodeck-cli pull`: fetches every repository, then pulls only those where that is clearly safe. Every other repository is skipped, with the reason.
 
 The safety rule is the same one Pull all uses, and it is the same code: pull only when the branch is behind its upstream, nothing is uncommitted, and there are no local commits. Pulls only fast-forward. There is no commit, push, switch, clone or delete, and nothing that changes your saved list.

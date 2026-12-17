@@ -1,3 +1,4 @@
+using RepoDeck.Core.Tools;
 namespace RepoDeck.Core.Scanning;
 
 /// <summary>Finds Git repositories under a root folder.</summary>
@@ -64,7 +65,7 @@ public static class RepoScanner
                     continue;
                 }
 
-                if (attributes.HasFlag(FileAttributes.ReparsePoint) || attributes.HasFlag(FileAttributes.Hidden))
+                if (attributes.HasFlag(FileAttributes.Hidden) || FileLinks.IsLink(child))
                 {
                     continue;
                 }

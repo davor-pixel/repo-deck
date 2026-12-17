@@ -291,7 +291,7 @@ public sealed class RepoRowViewModel : ObservableObject
     {
         if (IsBusy)
         {
-            return PullAllOutcome.NothingToDo;
+            return PullAllOutcome.Busy;
         }
 
         if (CouldNotFetch)
@@ -706,4 +706,7 @@ public enum PullAllOutcome
 
     /// <summary>The fetch before the pull failed, so RepoDeck doesn't know whether there is anything to pull.</summary>
     FetchFailed,
+
+    /// <summary>The row was busy with something else (for example an open Commit window), so it wasn't checked.</summary>
+    Busy,
 }

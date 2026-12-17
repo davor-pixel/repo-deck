@@ -16,7 +16,20 @@ public sealed class GitService(IGitRunner git)
             throw new GitException(result.Summary);
         }
 
-        return StatusParser.Parse(result.StdOut);
+        var status = StatusParser.Parse(result.StdOut);
+        if (status.IsUnborn && status.Upstream is not null)
+        {
+            // A clone of an empty repository: no commits here yet, so git prints no ahead/behind line.
+            // If the remote branch has commits by now, everything on it is "behind" and can be pulled.
+            var count = await git.RunAsync(repoPath, ["rev-list", "--count", $"refs/remotes/{status.Upstream}", "--"], ct)
+                .ConfigureAwait(false);
+            if (count.Success && int.TryParse(count.StdOut.Trim(), out var behind))
+            {
+                status = status with { Ahead = 0, Behind = behind };
+            }
+        }
+
+        return status;
     }
 
     /// <summary>
@@ -85,9 +98,13 @@ public sealed class GitService(IGitRunner git)
             : (null, result.Summary);
     }
 
-    /// <summary>Downloads new commits from every remote. Changes no branch and no file.</summary>
+    /// <summary>
+    /// Downloads new commits from every remote. Changes no local branch and no file. It also forgets
+    /// remote branches that were deleted on the remote (--prune), so a branch deleted after a merge
+    /// shows as gone and Push asks before publishing it again.
+    /// </summary>
     public Task<GitResult> FetchAsync(string repoPath, CancellationToken ct = default) =>
-        git.RunAsync(repoPath, ["fetch", "--all"], ct);
+        git.RunAsync(repoPath, ["fetch", "--all", "--prune"], ct);
 
     /// <summary>Fast-forward only: never creates a merge commit and never rebases.</summary>
     public async Task<GitResult> PullAsync(string repoPath, CancellationToken ct = default)
@@ -345,7 +362,7 @@ public sealed class GitService(IGitRunner git)
 
     private static void DeleteTreeWithoutFollowingLinks(DirectoryInfo directory)
     {
-        if (!directory.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        if (!RepoDeck.Core.Tools.FileLinks.IsLink(directory))
         {
             foreach (var entry in directory.EnumerateFileSystemInfos().ToList())
             {
@@ -412,11 +429,16 @@ public sealed class GitService(IGitRunner git)
                 }
                 else
                 {
-                    var unpushed = await git.RunAsync(repoPath, ["rev-list", "--count", "--branches", "--not", "--remotes"], ct)
+                    // HEAD is counted too: commits made on a detached HEAD are on no branch at all.
+                    // A repository with no commits has no HEAD to count, so that case counts branches only.
+                    var unpushed = await git.RunAsync(repoPath, status.IsUnborn
+                            ? ["rev-list", "--count", "--branches", "--not", "--remotes"]
+                            : ["rev-list", "--count", "HEAD", "--branches", "--not", "--remotes"], ct)
                         .ConfigureAwait(false);
                     if (unpushed.Success && int.TryParse(unpushed.StdOut.Trim(), out var count) && count > 0)
                     {
-                        warnings.Add($"{count} {Plural(count, "commit")} on local branches {(count == 1 ? "isn't" : "aren't")} on any remote and will be lost.");
+                        var where = status.IsDetached ? "local branches or the detached HEAD" : "local branches";
+                        warnings.Add($"{count} {Plural(count, "commit")} on {where} {(count == 1 ? "isn't" : "aren't")} on any remote and will be lost.");
                     }
                 }
 

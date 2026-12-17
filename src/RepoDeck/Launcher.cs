@@ -10,6 +10,7 @@ public static class Launcher
 {
     private static readonly string? WindowsTerminal = ToolFinder.FindOnPath("wt", [".exe"]);
     private static readonly string? VsCode = ToolFinder.FindOnPath("code", [".cmd", ".exe"]);
+    private static readonly string? VsCodeExe = VsCode is null ? null : VsCodeCommand.FindEditorExe(VsCode);
 
     public static bool HasVsCode => VsCode is not null;
 
@@ -33,6 +34,21 @@ public static class Launcher
         if (VsCode is null)
         {
             throw new InvalidOperationException("VS Code's 'code' command isn't on PATH.");
+        }
+
+        // Prefer Code.exe: the "code" command is a batch file, and cmd.exe would act on characters such as
+        // & in the folder name. Without Code.exe, only a folder name that cmd.exe passes through unchanged is used.
+        if (VsCodeExe is not null)
+        {
+            Start(new ProcessStartInfo(VsCodeExe) { ArgumentList = { folder }, UseShellExecute = false });
+            return;
+        }
+
+        if (!VsCodeCommand.IsSafeForBatchFile(folder))
+        {
+            throw new InvalidOperationException(
+                "RepoDeck can't open this folder in VS Code safely, because its path contains a character such as & or %. "
+                + "Open the folder from VS Code instead.");
         }
 
         // code.cmd is a batch file; run it hidden so no extra console window flashes up.

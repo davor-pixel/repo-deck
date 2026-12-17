@@ -27,6 +27,10 @@ public sealed class MainViewModel : ObservableObject
     private bool _isCloning;
     private CancellationTokenSource? _cloneCancel;
     private DateTime _lastLocalRefresh = DateTime.MinValue;
+
+    // The focus refresh that may still be running. It makes rows busy for a moment, so a fetch, Pull all
+    // or Refresh started right after the window got focus waits for it instead of skipping those rows.
+    private Task _localRefresh = Task.CompletedTask;
     private string _filterText = string.Empty;
     private string[] _filterWords = [];
     private bool _needsAttentionOnly;
@@ -328,6 +332,7 @@ public sealed class MainViewModel : ObservableObject
     /// <param name="keepResults">Idle rows keep their last result line (used after repositories were added).</param>
     private async Task RefreshRowsAsync(bool keepResults)
     {
+        await _localRefresh;
         ReconcileRows();
         await ForEachRowAsync(r => r.IsBusy || (_sweep?.ContainsKey(r) ?? false)
             ? Task.CompletedTask
@@ -347,11 +352,12 @@ public sealed class MainViewModel : ObservableObject
     /// For the background fetch: rows keep their last result, and only fetch problems are shown.
     /// </param>
     /// <param name="showResult">False for Pull all, which writes its own final text.</param>
-    private async Task FetchRowsAsync(bool keepRowResults, bool showResult)
+    /// <returns>The rows that were busy with something else and so were not fetched.</returns>
+    private async Task<IReadOnlyCollection<RepoRowViewModel>> FetchRowsAsync(bool keepRowResults, bool showResult)
     {
         if (IsFetching)
         {
-            return;
+            return [];
         }
 
         var rows = Repos.ToList();
@@ -363,6 +369,7 @@ public sealed class MainViewModel : ObservableObject
         try
         {
             StatusText = $"Fetching {rows.Count} {(rows.Count == 1 ? "repository" : "repositories")}…";
+            await _localRefresh;
             await ForEachRowAsync(rows, r =>
             {
                 if (!sweep.ContainsKey(r))
@@ -404,6 +411,8 @@ public sealed class MainViewModel : ObservableObject
             _sweep = null;
             IsFetching = false;
         }
+
+        return busyRows.ToList();
     }
 
     /// <summary>
@@ -420,7 +429,9 @@ public sealed class MainViewModel : ObservableObject
 
         _lastLocalRefresh = DateTime.UtcNow;
         // Rows keep their last result, so a failed pull or a skip reason is still there to read.
-        await ForEachRowAsync(r => r.IsBusy ? Task.CompletedTask : r.RefreshAsync(keepResult: true));
+        var refresh = ForEachRowAsync(r => r.IsBusy ? Task.CompletedTask : r.RefreshAsync(keepResult: true));
+        _localRefresh = refresh;
+        await refresh;
     }
 
     /// <summary>
@@ -438,36 +449,39 @@ public sealed class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            await FetchRowsAsync(keepRowResults: false, showResult: false);
+            var notFetched = await FetchRowsAsync(keepRowResults: false, showResult: false);
             StatusText = "Pulling repositories that are behind…";
             var outcomes = new List<PullAllOutcome>();
             foreach (var row in Repos.ToList())
             {
-                outcomes.Add(await row.PullIfSafeAsync());
+                // A row the fetch skipped because it was busy has old numbers, so it isn't judged on them.
+                outcomes.Add(notFetched.Contains(row) ? PullAllOutcome.Busy : await row.PullIfSafeAsync());
             }
 
             var pulled = outcomes.Count(o => o == PullAllOutcome.Pulled);
             var skipped = outcomes.Count(o => o == PullAllOutcome.Skipped);
             var failed = outcomes.Count(o => o == PullAllOutcome.Failed);
-            var notFetched = outcomes.Count(o => o == PullAllOutcome.FetchFailed);
+            var fetchFailed = outcomes.Count(o => o == PullAllOutcome.FetchFailed);
+            var busy = outcomes.Count(o => o == PullAllOutcome.Busy);
             var time = $"({DateTime.Now:HH:mm})";
-            if (pulled + skipped + failed + notFetched == 0)
+            if (pulled + skipped + failed + fetchFailed + busy == 0)
             {
                 StatusText = $"Everything is up to date {time}";
             }
-            else if (pulled + skipped + failed == 0)
+            else if (pulled + skipped + failed + busy == 0)
             {
                 // Nothing could be checked, so don't claim anything is up to date.
-                StatusText = notFetched == Repos.Count
+                StatusText = fetchFailed == Repos.Count
                     ? $"Couldn't fetch any repository, so nothing was pulled. See the red rows. {time}"
-                    : $"Nothing to pull, but {notFetched} couldn't be fetched (see the red rows) {time}";
+                    : $"Nothing to pull, but {fetchFailed} couldn't be fetched (see the red rows) {time}";
             }
             else
             {
                 StatusText = $"Pulled {pulled}, skipped {skipped}"
                     + (failed > 0 ? $", {failed} failed" : string.Empty)
-                    + (notFetched > 0 ? $", {notFetched} couldn't be fetched" : string.Empty)
-                    + (failed + notFetched > 0 ? " (see the red rows)" : string.Empty)
+                    + (fetchFailed > 0 ? $", {fetchFailed} couldn't be fetched" : string.Empty)
+                    + (busy > 0 ? $", {busy} busy, not checked" : string.Empty)
+                    + (failed + fetchFailed > 0 ? " (see the red rows)" : string.Empty)
                     + $" {time}";
             }
         }
