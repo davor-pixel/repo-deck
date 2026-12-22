@@ -34,7 +34,7 @@ body:
     attributes:
       label: RepoDeck version
       description: The last entry in the settings (gear) menu, or `repodeck-cli --version`.
-      placeholder: 0.2.1
+      placeholder: 0.2.2
     validations:
       required: true
   - type: dropdown
