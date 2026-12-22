@@ -192,6 +192,8 @@ public sealed class AppSettings
             RootFolder = DefaultRootFolder;
         }
 
+        // First, because the migration adds to these groups: a hand-edited file can hold an empty entry.
+        CleanCustomGroups();
         ScanDepth = Math.Clamp(ScanDepth, 1, 10);
         AutoFetchMinutes = Math.Clamp(AutoFetchMinutes, 1, 240);
         MigrateOldGrouping();

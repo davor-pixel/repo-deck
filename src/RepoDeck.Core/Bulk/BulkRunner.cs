@@ -69,14 +69,14 @@ public sealed class BulkRunner(GitService git, int maxParallel = BulkRunner.Defa
             var status = await git.GetStatusAsync(path, ct).ConfigureAwait(false);
             if (command == BulkCommand.Fetch)
             {
-                return From(path, name, status, RepoAction.Fetched, null);
+                return From(path, name, status, RepoAction.Fetched, fetch.Note);
             }
 
             var decision = PullSafety.Evaluate(status);
             switch (decision.Kind)
             {
                 case PullDecisionKind.NothingToPull when decision.Reason is null:
-                    return From(path, name, status, RepoAction.UpToDate, null);
+                    return From(path, name, status, RepoAction.UpToDate, fetch.Note);
                 case PullDecisionKind.NothingToPull:
                 case PullDecisionKind.Skip:
                     return From(path, name, status, RepoAction.Skipped, Capitalise(decision.Reason!));
@@ -89,7 +89,7 @@ public sealed class BulkRunner(GitService git, int maxParallel = BulkRunner.Defa
             }
 
             var after = await git.GetStatusAsync(path, ct).ConfigureAwait(false);
-            return From(path, name, after, RepoAction.Pulled, pull.Note);
+            return From(path, name, after, RepoAction.Pulled, pull.Note ?? fetch.Note);
         }
         catch (GitException ex)
         {

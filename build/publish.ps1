@@ -9,7 +9,7 @@
   Output goes to artifacts\ in the repository root:
     artifacts\publish\RepoDeck.exe, repodeck-cli.exe
     artifacts\RepoDeck-<version>-win-x64.zip     RepoDeck.exe, repodeck-cli.exe, LICENSE, README.txt
-    artifacts\RepoDeck-<version>-setup.exe       only when ISCC.exe (Inno Setup 6) is found
+    artifacts\RepoDeck-<version>-setup.exe       only when ISCC.exe (Inno Setup 6.3 or newer) is found
 
   The version is read from Directory.Build.props (<Version>), the one place it is set.
   Trimming is off on purpose: WPF is not trim-safe, and the CLI reads the settings file by reflection.
@@ -90,8 +90,8 @@ Settings: %APPDATA%\RepoDeck\settings.json
 
 Command line: repodeck-cli.exe (status, fetch, pull) is for scripts and AI assistants. Run it with --help.
 
-Uninstall: close RepoDeck, delete RepoDeck.exe and repodeck-cli.exe, and delete the folder %APPDATA%\RepoDeck
-if you also want to remove your settings.
+Uninstall: close RepoDeck, delete RepoDeck.exe and repodeck-cli.exe, and delete the folders
+%TEMP%\.net\RepoDeck (files unpacked at start) and, if you also want to remove your settings, %APPDATA%\RepoDeck.
 
 Project and source: https://github.com/davor-pixel/repo-deck
 Licence: MIT (see LICENSE).
@@ -121,7 +121,7 @@ if ($iscc) {
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
 }
 else {
-    Write-Warning 'Inno Setup 6 (ISCC.exe) was not found, so the setup program was skipped. Install it from https://jrsoftware.org/isinfo.php to build it.'
+    Write-Warning 'Inno Setup 6.3 or newer (ISCC.exe) was not found, so the setup program was skipped. Install it from https://jrsoftware.org/isinfo.php to build it.'
 }
 
 Write-Host ''

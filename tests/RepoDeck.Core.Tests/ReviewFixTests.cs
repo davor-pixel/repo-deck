@@ -169,16 +169,18 @@ public sealed class ReviewFixTests : IDisposable
         await main.AutoFetchTickAsync();
         Assert.Contains("local commits", row.Message); // the skip reason is still there
 
-        // A fetch problem replaces it and is cleared again once fetching works.
+        // A fetch problem is added to it, and goes away again once fetching works.
         var goodUrl = RunGit(repo, "remote", "get-url", "origin").Trim();
         BreakRemote(repo);
         await main.AutoFetchTickAsync();
         Assert.True(row.CouldNotFetch);
+        Assert.Contains("local commits", row.Message);
 
         RunGit(repo, "remote", "set-url", "origin", goodUrl);
         await main.AutoFetchTickAsync();
         Assert.False(row.IsError);
-        Assert.Equal(string.Empty, row.Message);
+        Assert.StartsWith("Skipped by Pull all", row.Message);
+        Assert.DoesNotContain("fetch", row.Message);
     }
 
     [Fact]

@@ -270,7 +270,14 @@ public sealed class ViewModelTests : IDisposable
 
         public string? FolderToPick { get; set; }
 
-        public string? PickFolder(string currentFolder, string title) => FolderToPick;
+        /// <summary>Runs while the folder picker would be open.</summary>
+        public Action? WhilePickingFolder { get; set; }
+
+        public string? PickFolder(string currentFolder, string title)
+        {
+            WhilePickingFolder?.Invoke();
+            return FolderToPick;
+        }
 
         public string? GroupAnswer { get; set; }
         public (string Title, string Current, IReadOnlyList<string> Existing, bool OfferUngrouped)? LastGroupQuestion { get; private set; }

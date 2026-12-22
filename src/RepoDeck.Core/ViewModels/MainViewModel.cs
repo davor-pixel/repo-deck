@@ -368,7 +368,8 @@ public sealed class MainViewModel : ObservableObject
         IsFetching = true;
         try
         {
-            StatusText = $"Fetching {rows.Count} {(rows.Count == 1 ? "repository" : "repositories")}…";
+            var fetching = $"Fetching {rows.Count} {(rows.Count == 1 ? "repository" : "repositories")}…";
+            StatusText = fetching;
             await _localRefresh;
             await ForEachRowAsync(rows, r =>
             {
@@ -392,8 +393,9 @@ public sealed class MainViewModel : ObservableObject
             _lastLocalRefresh = DateTime.UtcNow;
 
             // "Fetching…" must not stay on screen. Write the final line, unless a refresh, add or clone is
-            // still running: that one writes its own text when it ends, which is later than this.
-            if (showResult && !IsBusy)
+            // running and has put its own text there. One that is only showing a window hasn't, and if you
+            // cancel that window it never writes anything.
+            if (showResult && (!IsBusy || StatusText == fetching))
             {
                 var done = fetched.Where(sweep.ContainsKey).ToList();
                 var failed = done.Count(r => r.CouldNotFetch);
@@ -454,6 +456,12 @@ public sealed class MainViewModel : ObservableObject
             var outcomes = new List<PullAllOutcome>();
             foreach (var row in Repos.ToList())
             {
+                if (!Repos.Contains(row))
+                {
+                    // Removed from the list while the others were being pulled.
+                    continue;
+                }
+
                 // A row the fetch skipped because it was busy has old numbers, so it isn't judged on them.
                 outcomes.Add(notFetched.Contains(row) ? PullAllOutcome.Busy : await row.PullIfSafeAsync());
             }

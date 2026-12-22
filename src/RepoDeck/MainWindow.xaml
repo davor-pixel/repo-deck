@@ -47,8 +47,13 @@
                 <MenuItem Header="60 minutes" Tag="60" Click="OnIntervalClick" />
             </MenuItem>
             <Separator />
-            <MenuItem Header="{Binding CloneFolderText}" Command="{Binding ChangeCloneFolderCommand}" Icon="{ui:SymbolIcon Folder24}"
-                      ToolTip="Where Clone puts new repositories" />
+            <MenuItem Command="{Binding ChangeCloneFolderCommand}" Icon="{ui:SymbolIcon Folder24}"
+                      ToolTip="Where Clone puts new repositories">
+                <!-- A TextBlock, because a plain header takes the first underscore of the path as a shortcut key -->
+                <MenuItem.Header>
+                    <TextBlock Text="{Binding CloneFolderText}" />
+                </MenuItem.Header>
+            </MenuItem>
             <Separator />
             <MenuItem Header="Report a problem" Click="OnReportProblem" Icon="{ui:SymbolIcon Bug24}"
                       ToolTip="Opens the bug form on GitHub in your browser" />

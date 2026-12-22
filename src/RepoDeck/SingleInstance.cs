@@ -10,8 +10,7 @@ namespace RepoDeck;
 internal sealed class SingleInstance : IDisposable
 {
     // "Local\" names are per user session, so two users on one PC don't block each other.
-    private const string MutexName = @"Local\RepoDeck.SingleInstance.Mutex";
-    private const string EventName = @"Local\RepoDeck.SingleInstance.Show";
+    private const string DefaultName = @"Local\RepoDeck.SingleInstance";
 
     private readonly Mutex _mutex;
     private readonly EventWaitHandle _showEvent;
@@ -33,10 +32,28 @@ internal sealed class SingleInstance : IDisposable
     /// window and returns null; the caller should then exit. <paramref name="onShowRequested"/> runs on a
     /// pool thread, so it must hand over to the UI thread itself.
     /// </summary>
-    public static SingleInstance? TryStart(Action onShowRequested)
+    /// <param name="outOfReach">
+    /// True when the running RepoDeck was started as administrator or by another user: Windows then
+    /// doesn't let this one ask it for its window.
+    /// </param>
+    /// <param name="name">Tests pass their own, so they don't meet a RepoDeck that is really running.</param>
+    public static SingleInstance? TryStart(Action onShowRequested, out bool outOfReach, string name = DefaultName)
     {
-        var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, EventName);
-        var mutex = new Mutex(false, MutexName);
+        outOfReach = false;
+        EventWaitHandle? showEvent = null;
+        Mutex mutex;
+        try
+        {
+            showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Show");
+            mutex = new Mutex(false, name + ".Mutex");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            showEvent?.Dispose();
+            outOfReach = true;
+            return null;
+        }
+
         bool owned;
         try
         {

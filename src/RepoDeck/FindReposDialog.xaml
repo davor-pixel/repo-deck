@@ -20,8 +20,11 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <CheckBox Content="{Binding Path}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                      Margin="0,2,16,2" VerticalAlignment="Center" />
+                            <!-- A TextBlock, because plain text takes the first underscore of the path as a shortcut key -->
+                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Path}"
+                                      Margin="0,2,16,2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Path}" />
+                            </CheckBox>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

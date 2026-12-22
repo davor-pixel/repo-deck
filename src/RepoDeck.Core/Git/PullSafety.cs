@@ -30,11 +30,18 @@ public static class PullSafety
     public const string NoUpstreamReason = "not on a branch with an upstream.";
     public const string LocalCommitsReason = "you have local commits too. Pull it on its own.";
 
+    public const string NotTrackedReason = "this clone doesn't follow the branch on the remote, so it can't tell what is new. Pull it on its own.";
+
     public static string UncommittedReason(int changedFiles) =>
         $"{changedFiles} uncommitted {(changedFiles == 1 ? "change" : "changes")}.";
 
     public static PullDecision Evaluate(RepoStatus status)
     {
+        if (status.UpstreamNotTracked)
+        {
+            return new PullDecision(PullDecisionKind.Skip, NotTrackedReason);
+        }
+
         var hasNoUpstream = status.IsDetached || !status.HasUpstream || status.UpstreamGone;
         if ((status.Behind ?? 0) == 0)
         {

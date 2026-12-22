@@ -103,7 +103,8 @@ jobs:
           if-no-files-found: error
 
       - name: Create the GitHub Release
-        if: github.ref_type == 'tag'
+        # Not for a run started by hand, even when it is started from a tag.
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

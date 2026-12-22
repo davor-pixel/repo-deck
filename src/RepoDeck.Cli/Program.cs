@@ -9,8 +9,9 @@ using var stderr = new StreamWriter(Console.OpenStandardError(), utf8) { AutoFlu
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
-    // Let the run end by itself: git children are stopped through the token.
-    e.Cancel = true;
+    // Let the run end by itself: downloads are stopped through the token, but a repository whose files are
+    // being updated is finished first. A second Ctrl+C doesn't wait for that.
+    e.Cancel = !cts.IsCancellationRequested;
     cts.Cancel();
 };
 

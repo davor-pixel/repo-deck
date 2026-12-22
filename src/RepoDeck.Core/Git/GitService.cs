@@ -35,6 +35,16 @@ public sealed class GitService(IGitRunner git)
                 status = status with { Ahead = 0, Behind = behind };
             }
         }
+        else if (status is { Branch: { } branch, HasUpstream: false, IsUnborn: false }
+            && await GetConfiguredUpstreamAsync(repoPath, branch, ct).ConfigureAwait(false) is { } configured)
+        {
+            // Git leaves the upstream out when this clone doesn't follow that branch, but it is published.
+            status = status with
+            {
+                Upstream = $"{configured.Remote}/{configured.Ref["refs/heads/".Length..]}",
+                UpstreamNotTracked = true,
+            };
+        }
 
         return status;
     }
@@ -108,10 +118,27 @@ public sealed class GitService(IGitRunner git)
     /// <summary>
     /// Downloads new commits from every remote. Changes no local branch and no file. It also forgets
     /// remote branches that were deleted on the remote (--prune), so a branch deleted after a merge
-    /// shows as gone and Push asks before publishing it again.
+    /// shows as gone and Push asks before publishing it again. When only another remote can't be reached,
+    /// the fetch still counts, with a note: the numbers of the current branch are right.
     /// </summary>
-    public Task<GitResult> FetchAsync(string repoPath, CancellationToken ct = default) =>
-        git.RunAsync(repoPath, ["fetch", "--all", "--prune"], ct);
+    public async Task<GitResult> FetchAsync(string repoPath, CancellationToken ct = default)
+    {
+        var all = await git.RunAsync(repoPath, ["fetch", "--all", "--prune"], ct).ConfigureAwait(false);
+        if (all.Success || all.ExitCode < 0)
+        {
+            return all; // below zero: git didn't start or was stopped, so trying again makes no sense
+        }
+
+        var remotes = await git.RunAsync(repoPath, ["remote"], ct).ConfigureAwait(false);
+        if (!remotes.Success || SplitLines(remotes.StdOut).Count < 2)
+        {
+            return all;
+        }
+
+        // Without a name git fetches the remote of the current branch, or origin.
+        var own = await git.RunAsync(repoPath, ["fetch", "--prune"], ct).ConfigureAwait(false);
+        return own.Success ? own with { Note = $"Fetched, but not from every remote: {all.Summary}" } : all;
+    }
 
     /// <summary>
     /// Fast-forward only: never creates a merge commit and never rebases. Runs the two halves of
@@ -143,7 +170,9 @@ public sealed class GitService(IGitRunner git)
             return fetch;
         }
 
-        var upstream = await git.RunAsync(repoPath, ["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"], ct).ConfigureAwait(false);
+        // A branch this clone doesn't follow has no remote-tracking branch; the fetch left it in FETCH_HEAD.
+        var target = status.UpstreamNotTracked ? "FETCH_HEAD" : "@{upstream}";
+        var upstream = await git.RunAsync(repoPath, ["rev-parse", "--verify", "--quiet", target + "^{commit}"], ct).ConfigureAwait(false);
         if (!upstream.Success)
         {
             return status.IsUnborn
@@ -158,7 +187,7 @@ public sealed class GitService(IGitRunner git)
 
         ct.ThrowIfCancellationRequested();
         var submodules = await GetSubmodulesInStepAsync(repoPath).ConfigureAwait(false);
-        var result = await git.RunAsync(repoPath, ["merge", "--ff-only", "--no-overwrite-ignore", "@{upstream}"],
+        var result = await git.RunAsync(repoPath, ["merge", "--ff-only", "--no-overwrite-ignore", target],
             CancellationToken.None, WorkingFolderLimit).ConfigureAwait(false);
         if (result.Success)
         {
@@ -353,6 +382,15 @@ public sealed class GitService(IGitRunner git)
                                 + "Nothing was pushed. Press Push again if you want to publish it again.");
         }
 
+        if (status.UpstreamNotTracked && !recreateGoneUpstream
+            && await GetConfiguredUpstreamAsync(repoPath, status.Branch!, ct).ConfigureAwait(false) is { } published
+            && (await git.RunAsync(repoPath, ["ls-remote", "--exit-code", published.Remote, published.Ref], ct).ConfigureAwait(false)).ExitCode == 2)
+        {
+            // Exit code 2 means the remote answered and has no such branch.
+            return GitResult.Fail($"The remote branch {status.Upstream} no longer exists (it may have been deleted after a merge). "
+                                + "Nothing was pushed. Publish it again in your usual Git tool if you still want it.");
+        }
+
         if (status.HasUpstream && !status.UpstreamGone)
         {
             var pushed = await git.RunAsync(repoPath, ["push"], ct).ConfigureAwait(false);
@@ -427,7 +465,13 @@ public sealed class GitService(IGitRunner git)
             return GitResult.Fail(ConflictMessage(status.Conflicts));
         }
 
-        var add =await git.RunAsync(repoPath, ["add", "--all"], ct).ConfigureAwait(false);
+        var nested = await FindNestedRepositoriesAsync(repoPath, ct).ConfigureAwait(false);
+        if (nested.Count > 0)
+        {
+            return GitResult.Fail(NestedRepositoryMessage(nested));
+        }
+
+        var add = await git.RunAsync(repoPath, ["add", "--all"], ct).ConfigureAwait(false);
         if (!add.Success)
         {
             return add;
@@ -435,6 +479,25 @@ public sealed class GitService(IGitRunner git)
 
         return await git.RunAsync(repoPath, ["commit", "-m", message.Trim()], ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// New folders that are Git repositories of their own (each path ends in "/"). "git add" would store
+    /// only a link to them, without their files and without saying where they come from.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> FindNestedRepositoriesAsync(string repoPath, CancellationToken ct = default)
+    {
+        // Git lists new files one by one here; only a repository inside this one stays a single "folder/" entry.
+        var result = await git.RunAsync(repoPath, ["ls-files", "--others", "--exclude-standard", "-z"], ct).ConfigureAwait(false);
+        return result.Success
+            ? result.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(p => p.EndsWith('/')).ToList()
+            : [];
+    }
+
+    /// <summary>Why Commit is refused while a new folder is a repository of its own.</summary>
+    public static string NestedRepositoryMessage(IReadOnlyList<string> nested) =>
+        $"{string.Join(", ", nested.Take(3))}{(nested.Count > 3 ? $" and {nested.Count - 3} more" : string.Empty)} "
+        + $"{(nested.Count == 1 ? "is a Git repository of its own" : "are Git repositories of their own")}, so this repository can't store the files in it. "
+        + "Add the folder to .gitignore, or add it as a submodule in your usual Git tool, then commit. Nothing was committed.";
 
     /// <summary>
     /// Switches to a local branch, or creates a local tracking branch for a remote one.
@@ -671,6 +734,17 @@ public sealed class GitService(IGitRunner git)
                     }
                 }
 
+                // A tag may well be on a remote too, but git can't tell without asking the remote.
+                var tagged = remotes.Count == 0 ? null : await git.RunAsync(repoPath, status.IsUnborn
+                        ? ["rev-list", "--count", "--tags", "--not", "--branches", "--remotes"]
+                        : ["rev-list", "--count", "--tags", "--not", "HEAD", "--branches", "--remotes"], ct)
+                    .ConfigureAwait(false);
+                if (tagged is { Success: true } && int.TryParse(tagged.StdOut.Trim(), out var onTags) && onTags > 0)
+                {
+                    warnings.Add($"{onTags} {Plural(onTags, "commit")} {(onTags == 1 ? "is" : "are")} only on a tag, not on any branch, "
+                        + "and will be lost unless that tag is on a remote.");
+                }
+
                 var stashes = await git.RunAsync(repoPath, ["stash", "list"], ct).ConfigureAwait(false);
                 var stashCount = stashes.Success ? SplitLines(stashes.StdOut).Count : 0;
                 if (stashCount > 0)
@@ -709,7 +783,7 @@ public sealed class GitService(IGitRunner git)
     /// </summary>
     private async Task<List<string>> GetIgnoredEntriesAsync(string repoPath, CancellationToken ct)
     {
-        var result = await git.RunAsync(repoPath, ["status", "--porcelain", "--ignored"], ct).ConfigureAwait(false);
+        var result = await git.RunAsync(repoPath, ["status", "--porcelain", "--ignored", "--untracked-files=normal"], ct).ConfigureAwait(false);
         if (!result.Success)
         {
             return [];

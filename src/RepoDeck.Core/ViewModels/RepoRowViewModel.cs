@@ -25,6 +25,10 @@ public sealed class RepoRowViewModel : ObservableObject
     private string _message = string.Empty;
     private bool _isError;
     private MessageSource _messageSource;
+    private bool _fetchFailed;
+
+    // The result line that was there before a background fetch problem was added to it.
+    private (string Text, bool IsError)? _beforeFetchProblem;
     private bool _isVisible = true;
 
     public RepoRowViewModel(string path, string name, GitService git, IUserPrompts prompts,
@@ -206,6 +210,7 @@ public sealed class RepoRowViewModel : ObservableObject
     {
         { IsDetached: true } => "Detached",
         { HasUpstream: false } => "Not published",
+        { UpstreamNotTracked: true } => "Not followed",
         { UpstreamGone: true } => "Remote gone",
         _ => string.Empty,
     };
@@ -215,6 +220,7 @@ public sealed class RepoRowViewModel : ObservableObject
     {
         { IsDetached: true } => "HEAD isn't on a branch, so there is nothing to compare. Pick a branch to go back to one.",
         { HasUpstream: false } => "This branch isn't on the remote yet. Push publishes it.",
+        { UpstreamNotTracked: true } => "This branch is on the remote, but this clone only follows some branches, so there are no counts. Pull and Push still work.",
         { UpstreamGone: true } => "The remote branch was deleted. Push publishes it again; switch to another branch if it was merged.",
         _ => string.Empty,
     };
@@ -237,6 +243,7 @@ public sealed class RepoRowViewModel : ObservableObject
         null => string.Empty,
         { IsDetached: true } => "Detached HEAD",
         { HasUpstream: false } => "Not published",
+        { UpstreamNotTracked: true } => $"{_status.Upstream} (not followed by this clone)",
         { UpstreamGone: true } => $"{_status.Upstream} is gone",
         _ => _status.Upstream!,
     };
@@ -261,7 +268,7 @@ public sealed class RepoRowViewModel : ObservableObject
     }
 
     /// <summary>True when the red line is about reaching the repository or its remote, not about a button you pressed.</summary>
-    public bool CouldNotFetch => IsError && _messageSource is MessageSource.Fetch or MessageSource.Load;
+    public bool CouldNotFetch => _fetchFailed || (IsError && _messageSource == MessageSource.Load);
 
     /// <summary>Where the line under the name came from, so a quiet refresh knows what it may clear.</summary>
     private enum MessageSource
@@ -280,6 +287,45 @@ public sealed class RepoRowViewModel : ObservableObject
         Message = text;
         IsError = isError;
         _messageSource = text.Length == 0 ? MessageSource.None : source;
+        _fetchFailed = isError && source == MessageSource.Fetch;
+        _beforeFetchProblem = null;
+    }
+
+    /// <summary>
+    /// Shows that a fetch failed. The result of something you asked for (a failed pull, a Pull all skip
+    /// reason) stays in front of it, so a background fetch never hides it.
+    /// </summary>
+    private void ShowFetchProblem(string problem)
+    {
+        var kept = _beforeFetchProblem
+            ?? (_messageSource == MessageSource.Action && Message.Length > 0 ? (Message, IsError) : null);
+        if (kept is not { } before)
+        {
+            SetMessage(problem, true, MessageSource.Fetch);
+            return;
+        }
+
+        SetMessage($"{before.Text.TrimEnd('.')}. The latest fetch failed too: {problem}", true, MessageSource.Action);
+        _fetchFailed = true;
+        _beforeFetchProblem = before;
+    }
+
+    /// <summary>Fetching works again: drops the fetch problem and puts back the line it was added to.</summary>
+    private void ClearFetchProblem()
+    {
+        if (!_fetchFailed)
+        {
+            return;
+        }
+
+        if (_beforeFetchProblem is { } before)
+        {
+            SetMessage(before.Text, before.IsError, MessageSource.Action);
+        }
+        else
+        {
+            SetMessage(string.Empty, false, MessageSource.None);
+        }
     }
 
     /// <summary>
@@ -300,13 +346,17 @@ public sealed class RepoRowViewModel : ObservableObject
             return PullAllOutcome.FetchFailed;
         }
 
-        var status = _status;
-        if (status is null || (status.Behind ?? 0) == 0)
+        if (_status is not { } status)
         {
             return PullAllOutcome.NothingToDo;
         }
 
         var decision = PullSafety.Evaluate(status);
+        if (decision.Kind == PullDecisionKind.NothingToPull)
+        {
+            return PullAllOutcome.NothingToDo;
+        }
+
         if (decision.Kind == PullDecisionKind.Skip)
         {
             SetMessage($"Skipped by Pull all: {decision.Reason}", false, MessageSource.Action);
@@ -346,7 +396,7 @@ public sealed class RepoRowViewModel : ObservableObject
             }
 
             await LoadAsync();
-        });
+        }, MessageSource.Load);
         return CurrentOperation;
     }
 
@@ -371,16 +421,16 @@ public sealed class RepoRowViewModel : ObservableObject
                     InvalidateBranches();
                     if (!result.Success)
                     {
-                        SetMessage(result.Summary, true, MessageSource.Fetch);
+                        ShowFetchProblem(result.Summary);
                     }
-                    else if (_messageSource == MessageSource.Fetch)
+                    else
                     {
-                        SetMessage(string.Empty, false, MessageSource.None);
+                        ClearFetchProblem();
                     }
                 }
 
                 await LoadAsync();
-            })
+            }, MessageSource.Fetch)
             : RunOperationAsync("Fetching…", () => _git.FetchAsync(Path), string.Empty, MessageSource.Fetch,
                 invalidatesBranches: true);
         return CurrentOperation;
@@ -468,6 +518,14 @@ public sealed class RepoRowViewModel : ObservableObject
                 }
             }
 
+            var nested = await _git.FindNestedRepositoriesAsync(Path);
+            if (nested.Count > 0)
+            {
+                // Say so before a message is typed that couldn't be used.
+                SetMessage(GitService.NestedRepositoryMessage(nested), true, MessageSource.Action);
+                return;
+            }
+
             var message = _prompts.AskCommitMessage(Name, changes?.Count ?? ChangedFiles, changes);
             if (string.IsNullOrWhiteSpace(message))
             {
@@ -516,7 +574,7 @@ public sealed class RepoRowViewModel : ObservableObject
 
     private Task RunOperationAsync(string busyText, Func<Task<GitResult>> operation, string successText,
         MessageSource source = MessageSource.Action, bool invalidatesBranches = false) =>
-        RunAsync(() => RunOperationBodyAsync(busyText, operation, successText, source, invalidatesBranches));
+        RunAsync(() => RunOperationBodyAsync(busyText, operation, successText, source, invalidatesBranches), source);
 
     /// <summary>The work of one operation, for code that already runs inside <see cref="RunAsync"/>.</summary>
     private async Task RunOperationBodyAsync(string busyText, Func<Task<GitResult>> operation, string successText,
@@ -544,15 +602,16 @@ public sealed class RepoRowViewModel : ObservableObject
     /// is in flight waits for it, in the order asked. IsBusy is true from the start of the first
     /// to the end of the last.
     /// </summary>
-    private Task RunAsync(Func<Task> work)
+    /// <param name="source">What an unexpected error is about.</param>
+    private Task RunAsync(Func<Task> work, MessageSource source = MessageSource.Action)
     {
         BeginBusy();
-        var task = RunQueuedAsync(_tail, work);
+        var task = RunQueuedAsync(_tail, work, source);
         _tail = task;
         return task;
     }
 
-    private async Task RunQueuedAsync(Task previous, Func<Task> work)
+    private async Task RunQueuedAsync(Task previous, Func<Task> work, MessageSource source)
     {
         try
         {
@@ -561,7 +620,14 @@ public sealed class RepoRowViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            SetMessage(ex.Message, true, MessageSource.Action);
+            if (source == MessageSource.Fetch)
+            {
+                ShowFetchProblem(ex.Message);
+            }
+            else
+            {
+                SetMessage(ex.Message, true, source);
+            }
         }
         finally
         {

@@ -515,7 +515,7 @@ public sealed class TopBarTests : IDisposable
 
         AssertNothingBusy(main);
         Assert.True(main.FetchAllCommand.CanExecute(null));
-        Assert.StartsWith("Fetched 2 at", main.StatusText);
+        Assert.Contains("; 2 failed (see the red rows)", main.StatusText);
         Assert.All(main.Repos, r => Assert.True(r.IsError)); // each row shows the exception text
     }
 }

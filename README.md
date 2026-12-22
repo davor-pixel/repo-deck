@@ -39,7 +39,9 @@ you arrange by dragging.
 - **Behind / Ahead** are commits compared with the upstream branch. RepoDeck fetches when it opens
   and then every 10 minutes in the background (see Settings). **Fetch all** fetches right away.
   A branch with nothing to compare with shows one label instead of the two pills: **Not published**
-  (not on the remote yet; Push publishes it), **Remote gone** (the remote branch was deleted; every fetch notices this) or **Detached**.
+  (not on the remote yet; Push publishes it), **Remote gone** (the remote branch was deleted; every fetch notices this),
+  **Not followed** (published, but this clone was made with `--single-branch` or `--depth` and doesn't follow
+  the branch, so there are no counts; Pull and Push still work) or **Detached**.
 - **Filter** (top right, above the list) narrows what is shown. Type words to match a repository's
   name, folder or branch (every word must match). **Needs attention** shows only repositories that
   are behind, ahead, have uncommitted changes or show an error. Both work in all three views, and the
@@ -55,6 +57,8 @@ you arrange by dragging.
   **Changed**, so a new folder is one line ending in `/`. Only the first 200 are shown, then
   "…and N more". If git can't give the list, the window still opens and says so. While a merge has
   unresolved conflicts it refuses and says so, because committing would save the conflict markers.
+  It also refuses while a new folder is a Git repository of its own, because Git would store only a link
+  to it and none of its files.
 - **Push** is off by default too; switch it on in Settings.
 - The line under the name shows the last result, in red when something failed. Hover to read it all.
   It stays until you do something else with that repository or press Refresh.
@@ -161,7 +165,8 @@ Delete removes the **local folder only**. It never deletes anything on GitHub or
 
 - It is off by default. Turn it on in the gear → Delete button.
 - It asks first, naming the repository and its folder, and warns about anything that would be lost:
-  uncommitted changes, commits that are on no remote (on a local branch or a detached HEAD), stashes,
+  uncommitted changes, commits that are on no remote (on a local branch or a detached HEAD), commits that
+  are only on a tag, stashes,
   a repository with no remote,
   files Git ignores (such as `.env` or build output), and linked worktrees that would stop working.
   If the folder is itself a linked worktree, it says where the commits live and that
@@ -232,7 +237,8 @@ You can edit the file by hand. If it can't be read (a typo in the JSON), RepoDec
 settings, tells you once, and keeps your old file as `settings.bad.json` next to it (a previous one is
 replaced). Fix it there and copy it back. Entries in the lists that are blank, not full paths or
 repeated are dropped when the file is read. Only one RepoDeck runs at a time; starting it again brings
-the open window to the front.
+the open window to the front. If the open one runs as administrator or as another user, Windows doesn't
+allow that, so the second start says so and closes.
 
 The last two entries in the gear menu are **Report a problem** (see [Problems and ideas](#problems-and-ideas))
 and the version you are running, which opens the project page where new versions are published.
@@ -256,7 +262,7 @@ and the version you are running, which opens the project page where new versions
 `repodeck-cli.exe` sits next to `RepoDeck.exe`. It works on the same list of repositories, with no window. It has exactly three commands:
 
 - `repodeck-cli status`: the local status of every repository. It makes no network call.
-- `repodeck-cli fetch`: runs `git fetch --all --prune` in every repository, then reports the status.
+- `repodeck-cli fetch`: runs `git fetch --all --prune` in every repository, then reports the status. If only another remote than the current branch's can't be reached, the repository still counts as fetched, with a message.
 - `repodeck-cli pull`: fetches every repository, then pulls only those where that is clearly safe. Every other repository is skipped, with the reason.
 
 The safety rule is the same one Pull all uses, and it is the same code: pull only when the branch is behind its upstream, nothing is uncommitted, and there are no local commits. Pulls only fast-forward. There is no commit, push, switch, clone or delete, and nothing that changes your saved list.
@@ -278,9 +284,9 @@ Exit codes:
 | 0 | It ran and no repository failed. Skipped repositories are not failures. |
 | 1 | At least one repository failed (folder gone, not a repository, fetch or pull error). |
 | 2 | Wrong command line, or the settings file is missing or unreadable. |
-| 130 | Cancelled with Ctrl+C. |
+| 130 | Cancelled with Ctrl+C. A repository whose files are being updated is finished first; press Ctrl+C again to stop at once. |
 
-With `--json`, stdout holds one UTF-8 object and nothing else. Names are snake_case. `branch` and `upstream` are `null` when there is none. `behind`, `ahead` and `changed` are `null` when they could not be read. `action` is one of `none` (status), `fetched`, `pulled`, `up_to_date`, `skipped` or `failed`. `message` holds the skip reason or the error, and is `null` otherwise. The summary counts depend on the command: `status` gives `total`, `behind`, `ahead`, `changed` and `failed`; `fetch` gives `total`, `fetched` and `failed`; `pull` gives `total`, `pulled`, `up_to_date`, `skipped` and `failed`.
+With `--json`, stdout holds one UTF-8 object and nothing else. Names are snake_case. `branch` and `upstream` are `null` when there is none. `behind`, `ahead` and `changed` are `null` when they could not be read. `action` is one of `none` (status), `fetched`, `pulled`, `up_to_date`, `skipped` or `failed`. `message` holds the skip reason, the error, or a warning about something that still worked (for example that one of several remotes couldn't be reached), and is `null` otherwise. The summary counts depend on the command: `status` gives `total`, `behind`, `ahead`, `changed` and `failed`; `fetch` gives `total`, `fetched` and `failed`; `pull` gives `total`, `pulled`, `up_to_date`, `skipped` and `failed`.
 
 ```json
 {
@@ -326,9 +332,12 @@ Download from the [Releases](https://github.com/davor-pixel/repo-deck/releases) 
 
 - **`RepoDeck-<version>-setup.exe`**: installs for your user only (no administrator rights) into
   `%LOCALAPPDATA%\Programs\RepoDeck`, with a Start menu entry and an optional desktop shortcut.
-  Uninstall it from Windows Settings > Apps. Your settings in `%APPDATA%\RepoDeck` are left in place.
+  Uninstall it from Windows Settings > Apps. Your settings in `%APPDATA%\RepoDeck` are left in place, and
+  so are the files the app unpacks when it starts, about 8 MB per version in `%TEMP%\.net\RepoDeck`. You can
+  delete both folders.
 - **`RepoDeck-<version>-win-x64.zip`**: one portable `RepoDeck.exe` and `repodeck-cli.exe` (plus the licence and a short
-  README). Unzip it anywhere and run it. To remove it, delete the file and `%APPDATA%\RepoDeck`.
+  README). Unzip it anywhere and run it. To remove it, delete the files, `%APPDATA%\RepoDeck` and
+  `%TEMP%\.net\RepoDeck`.
 
 Both need Windows 10 or 11 (64-bit) and [Git for Windows](https://git-scm.com/download/win). You
 don't need to install .NET: it is inside the download, which is why the file is large.
@@ -375,7 +384,7 @@ dotnet publish src\RepoDeck -c Release -r win-x64 --self-contained false -o publ
 ```
 
 To build the same files a release has (self-contained single `RepoDeck.exe`, a zip, and the setup
-program when [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed), use PowerShell 7:
+program when [Inno Setup 6.3 or newer](https://jrsoftware.org/isinfo.php) is installed), use PowerShell 7:
 
 ```powershell
 .\build\publish.ps1

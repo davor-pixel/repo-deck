@@ -14,8 +14,10 @@ public static class Launcher
 
     public static bool HasVsCode => VsCode is not null;
 
+    // Explorer splits its arguments at commas unless they are in quotes, and ArgumentList only adds quotes
+    // when there is a space. A Windows path can't contain a quote itself.
     public static void OpenExplorer(string folder) =>
-        Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { folder }, UseShellExecute = false });
+        Start(new ProcessStartInfo("explorer.exe") { Arguments = $"\"{folder}\"", UseShellExecute = false });
 
     public static void OpenTerminal(string folder)
     {

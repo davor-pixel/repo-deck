@@ -13,10 +13,16 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
-        _singleInstance = SingleInstance.TryStart(() => Dispatcher.BeginInvoke(() => SingleInstance.Activate(MainWindow)));
+        _singleInstance = SingleInstance.TryStart(() => Dispatcher.BeginInvoke(() => SingleInstance.Activate(MainWindow)), out var outOfReach);
         if (_singleInstance is null)
         {
-            // RepoDeck is already running; it has been asked to come to the front.
+            // RepoDeck is already running; it has been asked to come to the front, when Windows allows that.
+            if (outOfReach)
+            {
+                MessageDialog.Show(null, "RepoDeck", "RepoDeck is already running, but as administrator or as another user, "
+                    + "so its window can't be brought to the front from here. Switch to it from the taskbar, or close it and start RepoDeck again.");
+            }
+
             Shutdown();
             return;
         }

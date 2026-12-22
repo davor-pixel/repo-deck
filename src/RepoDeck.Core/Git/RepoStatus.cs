@@ -19,7 +19,13 @@ public sealed record RepoStatus(string? Branch, string? Upstream, int? Ahead, in
     /// An upstream is configured but its remote branch no longer exists. A branch with no commits
     /// yet is never "gone": its remote branch may simply not exist yet.
     /// </summary>
-    public bool UpstreamGone => Upstream is not null && Ahead is null && !IsUnborn;
+    public bool UpstreamGone => Upstream is not null && Ahead is null && !IsUnborn && !UpstreamNotTracked;
+
+    /// <summary>
+    /// The branch is on the remote, but this clone only follows some of the remote's branches (made with
+    /// --single-branch or --depth) and this isn't one of them, so git can't say how far behind it is.
+    /// </summary>
+    public bool UpstreamNotTracked { get; init; }
 }
 
 public static class StatusParser
