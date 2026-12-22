@@ -241,8 +241,12 @@ and the version you are running, which opens the project page where new versions
 
 - No force-push. Push is a plain `git push` (or `git push --set-upstream origin <branch>` the first time).
 - Push never quietly brings back a remote branch that was deleted (for example after a merge). It asks first.
-- Pull is `git pull --no-rebase --ff-only`: it only fast-forwards. When your branch and the remote
-  both have new commits, it stops with a message and changes nothing.
+- Pull is `git fetch` and then `git merge --ff-only`: it only fast-forwards. When your branch and the
+  remote both have new commits, it stops with a message and changes nothing.
+- Pull and switching branch never replace a file that Git doesn't track, even one it ignores, such as
+  your own `.env`. When the remote or the other branch has a file with that name, RepoDeck stops and names it.
+- Submodules that are exactly where the repository wants them follow along after a pull or a switch.
+  One that you moved to another commit yourself is left alone.
 - No reset, no discard, no stash, no rebase. Switching branch uses `git switch`, which refuses
   when it would overwrite uncommitted changes.
 - Nothing on GitHub is ever deleted or changed, apart from what Push sends.

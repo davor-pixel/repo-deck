@@ -3,10 +3,17 @@ namespace RepoDeck.Core.Git;
 /// <summary>
 /// The handful of git operations RepoDeck offers. None of them force-push, reset,
 /// rebase or discard changes: pull only fast-forwards, push is a normal push,
-/// and switching branch is refused by git when it would overwrite local changes.
+/// and switching branch is refused by git when it would overwrite local changes or ignored files.
 /// </summary>
 public sealed class GitService(IGitRunner git)
 {
+    /// <summary>
+    /// For the steps that write files in the working folder. Stopping git halfway leaves a half-updated
+    /// folder and a lock file, so these steps can't be cancelled and get far longer than the usual limit
+    /// (Git LFS may download big files here).
+    /// </summary>
+    private static readonly TimeSpan WorkingFolderLimit = TimeSpan.FromHours(1);
+
     public async Task<RepoStatus> GetStatusAsync(string repoPath, CancellationToken ct = default)
     {
         var result = await git.RunAsync(repoPath, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"], ct)
@@ -106,7 +113,12 @@ public sealed class GitService(IGitRunner git)
     public Task<GitResult> FetchAsync(string repoPath, CancellationToken ct = default) =>
         git.RunAsync(repoPath, ["fetch", "--all", "--prune"], ct);
 
-    /// <summary>Fast-forward only: never creates a merge commit and never rebases.</summary>
+    /// <summary>
+    /// Fast-forward only: never creates a merge commit and never rebases. Runs the two halves of
+    /// "git pull" itself, because only "git merge" can be told to leave ignored files alone: a plain
+    /// pull silently replaces your ignored .env when the remote starts tracking a file with that name.
+    /// Only the download can be cancelled.
+    /// </summary>
     public async Task<GitResult> PullAsync(string repoPath, CancellationToken ct = default)
     {
         var status = await GetStatusAsync(repoPath, ct).ConfigureAwait(false);
@@ -125,8 +137,37 @@ public sealed class GitService(IGitRunner git)
             return GitResult.Fail($"The remote branch {status.Upstream} no longer exists.");
         }
 
-        var result = await git.RunAsync(repoPath, ["pull", "--no-rebase", "--ff-only"], ct).ConfigureAwait(false);
-        if (!result.Success && result.Summary.Contains("Not possible to fast-forward", StringComparison.OrdinalIgnoreCase))
+        var fetch = await git.RunAsync(repoPath, ["fetch", "--prune"], ct).ConfigureAwait(false);
+        if (!fetch.Success)
+        {
+            return fetch;
+        }
+
+        var upstream = await git.RunAsync(repoPath, ["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"], ct).ConfigureAwait(false);
+        if (!upstream.Success)
+        {
+            return status.IsUnborn
+                ? new GitResult(0, string.Empty, string.Empty) { Note = "Nothing to pull: the remote has no commits yet" }
+                : GitResult.Fail($"The remote branch {status.Upstream} no longer exists.");
+        }
+
+        if (status.IsUnborn && await FindFileInTheWayAsync(repoPath, ct).ConfigureAwait(false) is { } inTheWay)
+        {
+            return GitResult.Fail(OverwriteMessage([inTheWay], "remote", "pull"));
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var submodules = await GetSubmodulesInStepAsync(repoPath).ConfigureAwait(false);
+        var result = await git.RunAsync(repoPath, ["merge", "--ff-only", "--no-overwrite-ignore", "@{upstream}"],
+            CancellationToken.None, WorkingFolderLimit).ConfigureAwait(false);
+        if (result.Success)
+        {
+            return await UpdateSubmodulesAsync(repoPath, submodules).ConfigureAwait(false) is { } problem
+                ? result with { Note = $"Pulled, but {problem}" }
+                : result;
+        }
+
+        if (result.Summary.Contains("Not possible to fast-forward", StringComparison.OrdinalIgnoreCase))
         {
             return result with
             {
@@ -135,12 +176,164 @@ public sealed class GitService(IGitRunner git)
             };
         }
 
-        return result;
+        return ExplainOverwrite(result, "remote", "pull");
+    }
+
+    /// <summary>
+    /// The first file of the remote branch that already exists here. Only for a branch with no commits
+    /// yet, where git replaces ignored files whatever it is told. Null when nothing is in the way.
+    /// </summary>
+    private async Task<string?> FindFileInTheWayAsync(string repoPath, CancellationToken ct)
+    {
+        var tree = await git.RunAsync(repoPath, ["ls-tree", "-r", "--name-only", "-z", "--full-tree", "@{upstream}"], ct).ConfigureAwait(false);
+        return tree.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(f => File.Exists(System.IO.Path.Combine(repoPath, f)));
+    }
+
+    /// <summary>Git names the files in the way on lines the short summary leaves out, so say it in one line.</summary>
+    private static GitResult ExplainOverwrite(GitResult result, string other, string action)
+    {
+        const string heading = "untracked working tree files would be overwritten";
+        if (result.Success || !result.StdErr.Contains(heading, StringComparison.Ordinal))
+        {
+            return result;
+        }
+
+        var files = result.StdErr[result.StdErr.IndexOf(heading, StringComparison.Ordinal)..]
+            .Split('\n').Skip(1)
+            .TakeWhile(l => l.StartsWith('\t'))
+            .Select(l => l.Trim())
+            .ToList();
+        return files.Count == 0 ? result : result with { StdErr = OverwriteMessage(files, other, action) };
+    }
+
+    private static string OverwriteMessage(IReadOnlyList<string> files, string other, string action)
+    {
+        var names = string.Join(", ", files.Take(3)) + (files.Count > 3 ? $" and {files.Count - 3} more" : string.Empty);
+        return files.Count == 1
+            ? $"The {other} has its own {names}, which would replace yours. Yours isn't in Git, so it couldn't be brought back. "
+              + $"Move or rename it, then {action} again. Nothing was changed."
+            : $"The {other} has its own versions of {names}, which would replace yours. Yours aren't in Git, so they couldn't be brought back. "
+              + $"Move or rename them, then {action} again. Nothing was changed.";
+    }
+
+    /// <summary>
+    /// The submodules that are checked out at exactly the commit this repository asks for. Only these
+    /// follow along after a pull or a switch; one where you moved to another commit is yours and stays put.
+    /// </summary>
+    private async Task<HashSet<string>> GetSubmodulesInStepAsync(string repoPath)
+    {
+        var inStep = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (path, commit) in await ListSubmodulesAsync(repoPath).ConfigureAwait(false))
+        {
+            if (await GetSubmoduleHeadAsync(repoPath, path).ConfigureAwait(false) == commit)
+            {
+                inStep.Add(path);
+            }
+        }
+
+        return inStep;
+    }
+
+    /// <summary>
+    /// Moves the given submodules to the commit this repository now asks for, as "git submodule update"
+    /// does, but without replacing ignored files in them. Without this a submodule that moved on the
+    /// remote looks like a change of yours. Returns what went wrong, or null.
+    /// </summary>
+    private async Task<string?> UpdateSubmodulesAsync(string repoPath, HashSet<string> inStepBefore)
+    {
+        if (inStepBefore.Count == 0)
+        {
+            return null;
+        }
+
+        var problems = new List<string>();
+        foreach (var (path, commit) in await ListSubmodulesAsync(repoPath).ConfigureAwait(false))
+        {
+            if (!inStepBefore.Contains(path)
+                || await GetSubmoduleHeadAsync(repoPath, path).ConfigureAwait(false) is not { } head
+                || head == commit)
+            {
+                continue;
+            }
+
+            var folder = System.IO.Path.Combine(repoPath, path);
+            var nested = await GetSubmodulesInStepAsync(folder).ConfigureAwait(false);
+            if (!await HasCommitAsync(folder, commit).ConfigureAwait(false))
+            {
+                await git.RunAsync(folder, ["fetch"]).ConfigureAwait(false);
+                if (!await HasCommitAsync(folder, commit).ConfigureAwait(false))
+                {
+                    // The commit may be on no branch any more; many servers still hand it out by name.
+                    await git.RunAsync(folder, ["fetch", "origin", commit]).ConfigureAwait(false);
+                }
+            }
+
+            var moved = await git.RunAsync(folder, ["switch", "--detach", "--no-overwrite-ignore", commit],
+                CancellationToken.None, WorkingFolderLimit).ConfigureAwait(false);
+            var problem = moved.Success
+                ? await UpdateSubmodulesAsync(folder, nested).ConfigureAwait(false)
+                : $"the submodule {path} couldn't be updated: {ExplainOverwrite(moved, "new version", "update").Summary}";
+            if (problem is not null)
+            {
+                problems.Add(problem);
+            }
+        }
+
+        return problems.Count == 0 ? null : string.Join(" ", problems);
+    }
+
+    private async Task<bool> HasCommitAsync(string repoPath, string commit) =>
+        (await git.RunAsync(repoPath, ["cat-file", "-e", commit + "^{commit}"]).ConfigureAwait(false)).Success;
+
+    /// <summary>The path of every submodule, and the commit this repository asks for.</summary>
+    private async Task<List<(string Path, string Commit)>> ListSubmodulesAsync(string repoPath)
+    {
+        if (!File.Exists(System.IO.Path.Combine(repoPath, ".gitmodules")))
+        {
+            return [];
+        }
+
+        // "submodule.<name>.path\n<path>\0" for each one
+        var config = await git.RunAsync(repoPath, ["config", "-z", "--file", ".gitmodules", "--get-regexp", @"^submodule\..*\.path$"]).ConfigureAwait(false);
+        var paths = config.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(e => e[(e.IndexOf('\n') + 1)..])
+            .Where(p => p.Length > 0)
+            .ToList();
+        if (!config.Success || paths.Count == 0)
+        {
+            return [];
+        }
+
+        // "160000 <commit> 0\t<path>\0" for each one
+        var index = await git.RunAsync(repoPath, ["--literal-pathspecs", "ls-files", "--stage", "-z", "--", .. paths]).ConfigureAwait(false);
+        return index.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Where(e => e.StartsWith("160000 ", StringComparison.Ordinal))
+            .Select(e => e.Split('\t', 2))
+            .Where(p => p.Length == 2)
+            .Select(p => (p[1], p[0].Split(' ')[1]))
+            .ToList();
+    }
+
+    /// <summary>The commit a submodule is at, or null when it isn't checked out.</summary>
+    private async Task<string?> GetSubmoduleHeadAsync(string repoPath, string path)
+    {
+        var folder = System.IO.Path.Combine(repoPath, path);
+        var dotGit = System.IO.Path.Combine(folder, ".git");
+        if (!File.Exists(dotGit) && !Directory.Exists(dotGit))
+        {
+            // Without its own .git, git would answer for the repository around it.
+            return null;
+        }
+
+        var head = await git.RunAsync(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).ConfigureAwait(false);
+        return head.Success ? head.StdOut.Trim() : null;
     }
 
     /// <summary>
     /// Pushes the current branch. When the branch has no upstream yet it is published to
-    /// "origin" (or the only remote) and the upstream is set. Never uses --force.
+    /// "origin" (or the only remote) and the upstream is set. A deleted upstream is recreated where it
+    /// was: on the same remote, under the same name. Never uses --force.
     /// </summary>
     /// <param name="recreateGoneUpstream">
     /// When the branch's remote branch was deleted (often after a merge), pushing would create it
@@ -168,6 +361,13 @@ public sealed class GitService(IGitRunner git)
                 : ExplainRejectedPush(pushed);
         }
 
+        if (status.UpstreamGone
+            && await GetConfiguredUpstreamAsync(repoPath, status.Branch!, ct).ConfigureAwait(false) is { Remote: not "." } gone)
+        {
+            return ExplainRejectedPush(await git.RunAsync(repoPath,
+                ["push", "--set-upstream", gone.Remote, $"refs/heads/{status.Branch}:{gone.Ref}"], ct).ConfigureAwait(false));
+        }
+
         var remotes = await GetRemotesAsync(repoPath, ct).ConfigureAwait(false);
         string remote;
         if (remotes.Contains("origin"))
@@ -189,6 +389,20 @@ public sealed class GitService(IGitRunner git)
 
         return ExplainRejectedPush(await git.RunAsync(repoPath, ["push", "--set-upstream", remote, status.Branch!], ct)
             .ConfigureAwait(false));
+    }
+
+    /// <summary>The remote and the branch on it ("refs/heads/feature") that a local branch is set up to follow, or null.</summary>
+    private async Task<(string Remote, string Ref)?> GetConfiguredUpstreamAsync(string repoPath, string branch, CancellationToken ct)
+    {
+        var merge = await git.RunAsync(repoPath, ["config", "--get", $"branch.{branch}.merge"], ct).ConfigureAwait(false);
+        var name = merge.StdOut.Trim();
+        if (!merge.Success || !name.StartsWith("refs/heads/", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var remote = await git.RunAsync(repoPath, ["config", "--get", $"branch.{branch}.remote"], ct).ConfigureAwait(false);
+        return remote.Success && remote.StdOut.Trim() is { Length: > 0 } r ? (r, name) : null;
     }
 
     /// <summary>Git's rejection text is long and its hints are dropped, so say in one line what to do.</summary>
@@ -224,15 +438,30 @@ public sealed class GitService(IGitRunner git)
 
     /// <summary>
     /// Switches to a local branch, or creates a local tracking branch for a remote one.
-    /// Git refuses (and changes nothing) when uncommitted changes would be overwritten.
+    /// Git refuses (and changes nothing) when uncommitted changes or ignored files would be overwritten.
     /// </summary>
-    public Task<GitResult> SwitchBranchAsync(string repoPath, BranchOption branch, CancellationToken ct = default) =>
-        branch.Kind switch
+    public async Task<GitResult> SwitchBranchAsync(string repoPath, BranchOption branch, CancellationToken ct = default)
+    {
+        if (branch.Kind is not (BranchKind.Local or BranchKind.Remote))
         {
-            BranchKind.Local => git.RunAsync(repoPath, ["switch", branch.LocalName], ct),
-            BranchKind.Remote => git.RunAsync(repoPath, ["switch", "--track", branch.DisplayName], ct),
-            _ => Task.FromResult(GitResult.Fail("Pick a branch to switch to.")),
-        };
+            return GitResult.Fail("Pick a branch to switch to.");
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var submodules = await GetSubmodulesInStepAsync(repoPath).ConfigureAwait(false);
+        var result = await git.RunAsync(repoPath, branch.Kind == BranchKind.Local
+                ? ["switch", "--no-overwrite-ignore", branch.LocalName]
+                : ["switch", "--no-overwrite-ignore", "--track", branch.DisplayName],
+            CancellationToken.None, WorkingFolderLimit).ConfigureAwait(false);
+        if (!result.Success)
+        {
+            return ExplainOverwrite(result, "other branch", "switch");
+        }
+
+        return await UpdateSubmodulesAsync(repoPath, submodules).ConfigureAwait(false) is { } problem
+            ? result with { Note = $"Switched to {branch.LocalName}, but {problem}" }
+            : result;
+    }
 
     /// <summary>
     /// Clones <paramref name="url"/> into a new folder <paramref name="folderName"/> under

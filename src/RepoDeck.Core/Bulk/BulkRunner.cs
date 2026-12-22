@@ -89,7 +89,7 @@ public sealed class BulkRunner(GitService git, int maxParallel = BulkRunner.Defa
             }
 
             var after = await git.GetStatusAsync(path, ct).ConfigureAwait(false);
-            return From(path, name, after, RepoAction.Pulled, null);
+            return From(path, name, after, RepoAction.Pulled, pull.Note);
         }
         catch (GitException ex)
         {

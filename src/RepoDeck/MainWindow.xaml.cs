@@ -181,6 +181,42 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
+    // A closed dropdown that has focus changes its selection on the mouse wheel, arrow keys and typed
+    // letters. Here that would switch the branch at once, so a branch is only picked from the open list.
+
+    private void OnBranchMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not ComboBox { IsDropDownOpen: false } box)
+        {
+            return;
+        }
+
+        // Let the wheel scroll the repository list instead.
+        e.Handled = true;
+        if (VisualTreeHelper.GetParent(box) is UIElement parent)
+        {
+            parent.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = box });
+        }
+    }
+
+    private void OnBranchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is ComboBox { IsDropDownOpen: false } box
+            && e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.PageUp or Key.PageDown or Key.Home or Key.End)
+        {
+            box.IsDropDownOpen = true;
+            e.Handled = true;
+        }
+    }
+
+    private void OnBranchTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (sender is ComboBox { IsDropDownOpen: false })
+        {
+            e.Handled = true;
+        }
+    }
+
     private void WithRow(object sender, Action<RepoRowViewModel> action)
     {
         if (sender is FrameworkElement { DataContext: RepoRowViewModel row })
