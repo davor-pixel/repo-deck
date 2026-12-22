@@ -12,7 +12,7 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/davor-pixel/repo-deck</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <!-- Run on .NET 8, or a newer runtime when only that is installed. -->
+    <!-- Run on .NET 10, or a newer runtime when only that is installed. -->
     <RollForward>Major</RollForward>
   </PropertyGroup>
 </Project>

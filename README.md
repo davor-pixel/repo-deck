@@ -342,7 +342,7 @@ Choose **More info**, then **Run anyway**. Each release lists SHA-256 checksums 
 - Windows 10 or 11 (64-bit)
 - [Git for Windows](https://git-scm.com/download/win) on `PATH` (RepoDeck calls `git.exe`, so pull
   and push use the sign-in you already have through Git Credential Manager or SSH)
-- .NET 8 SDK or newer to build (the WPF-UI package comes from NuGet on the first build) (a newer SDK works; the app runs on the .NET 8 or newer desktop runtime)
+- .NET 10 SDK or newer to build (the WPF-UI package comes from NuGet on the first build). The app runs on the .NET 10 or newer desktop runtime
 - Optional: the [GitHub CLI](https://cli.github.com) for the GitHub list in Clone
 
 ## Problems and ideas
@@ -367,7 +367,7 @@ dotnet test
 dotnet run --project src\RepoDeck
 ```
 
-To get a small `RepoDeck.exe` you can pin to the taskbar (it needs the .NET 8 or newer desktop runtime):
+To get a small `RepoDeck.exe` you can pin to the taskbar (it needs the .NET 10 or newer desktop runtime):
 
 ```powershell
 dotnet publish src\RepoDeck -c Release -r win-x64 --self-contained false -o publish
